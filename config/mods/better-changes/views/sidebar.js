@@ -426,6 +426,15 @@ export const sidebarMethods = {
         div().flex_none().text_size(TEXT.caption).text_color(t.ansi1).child(file.conflictKind),
       );
     else row.child(DiffStat(stats)).child(StatusLetter(status));
+    row.child(
+      IconButton({
+        id: `go-to-file-${scope}-${file.path}`,
+        icon: "external-link",
+        label: "Go to file",
+        small: true,
+        onClick: (cx) => this.openForEdit(this.root, file.path, this.on, cx),
+      }),
+    );
     if (scope === "unstaged")
       row.child(
         IconButton({

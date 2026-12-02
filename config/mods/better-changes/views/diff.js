@@ -18,6 +18,19 @@ const scrollWidth = (lengths) =>
   Math.max(300, ...lengths.map((length) => (length * CHAR_WIDTH + GUTTERS) * codeSize()));
 
 export const diffMethods = {
+  openForEdit(root, path, on, cx) {
+    if (!root || !path) return;
+    const space = spaces().find((s) => s.active);
+    if (!space) return;
+    const abs = `${root.replace(/\/$/, "")}/${path}`;
+    run("tab.new", {
+      space: space.id,
+      name: path.split("/").pop(),
+      mod: "drover-viewer",
+      props: { path: abs, on: on ?? null },
+    });
+  },
+
   // A reopened tab shows the file it last showed. Never replaces a live entry,
   // which may hold a newer pick.
   restoreDiffSelection(p) {
@@ -318,6 +331,9 @@ export const diffMethods = {
       ...(picture ? { icon: picture, color: true } : { icon: "mods/better-changes/icons/file.svg" }),
       add: file?.add ?? 0,
       del: file?.del ?? 0,
+      root: this.root,
+      path: this.path,
+      on: this.on ?? null,
     };
   },
 
@@ -361,6 +377,14 @@ export const diffMethods = {
       .child(div().flex_none().truncate().max_w(260).font_medium().child(head.title))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(head.detail))
       .child(DiffStat(head))
+      .child(
+        TextButton({
+          id: "diff-go-to-file",
+          icon: "external-link",
+          label: "Go to file",
+          onClick: (cx) => this.openForEdit(this.root, this.path, this.on, cx),
+        }),
+      )
       .child(this.FullFileButton());
   },
 

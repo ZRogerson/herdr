@@ -4,6 +4,7 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home, shared } from "herdr";
+import { TextButton } from "./ui.js";
 
 function programIcon(program, size, color) {
   if (!program?.icon) return null;
@@ -114,7 +115,20 @@ export const paneHeaderMethods = {
       .when(p.status === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
       .when(Boolean(this.hovered), (el) =>
         el
-          .when(p.mod === "better-changes", (el) => el.child(this.FullFileButton()))
+          .when(p.mod === "better-changes", (el) =>
+            el
+              .when(Boolean(head?.path), (el) =>
+                el.child(
+                  TextButton({
+                    id: `ph-go-to-file-${pane}`,
+                    icon: "external-link",
+                    label: "Go to file",
+                    onClick: (cx) => this.openForEdit(head.root, head.path, head.on, cx),
+                  }),
+                ),
+              )
+              .child(this.FullFileButton()),
+          )
           .child(
             this.paneButton(t, `ph-r-${pane}`, "split-right", "pane.split", {
               direction: "right",
