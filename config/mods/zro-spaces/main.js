@@ -13,6 +13,8 @@ function layerShades(t) {
 }
 const ACCENT_BORDER = "#008F20";
 const SUNKEN_BG = "#070707";
+const WORKING_SHEEN_COLOR = "#70ff50";
+const WORKING_SHEEN_PEAK_ALPHA = 88;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -950,10 +952,10 @@ export default class Spaces extends View {
       .left(this.sheenMoving ? (this.cardWidths?.[address] ?? 300) : -width)
       .transition("left", { duration: this.sheenMoving ? 2200 : 0, easing: "linear" });
     for (let i = 0; i < 48; i++) {
-      const alpha = Math.round(88 * Math.pow(Math.sin(Math.PI * (i + 0.5) / 48), 2));
+      const alpha = Math.round(WORKING_SHEEN_PEAK_ALPHA * Math.pow(Math.sin(Math.PI * (i + 0.5) / 48), 2));
       const path = PathBuilder.fill().move_to(i * 2, 0).line_to((i + 1) * 2, 0)
         .line_to((i + 1) * 2 + slant, height).line_to(i * 2 + slant, height).close().build();
-      sheen.child(globalThis.window.paint_path(path, `#70ff50${alpha.toString(16).padStart(2, "0")}`)
+      sheen.child(globalThis.window.paint_path(path, `${WORKING_SHEEN_COLOR}${alpha.toString(16).padStart(2, "0")}`)
         .absolute().top(0).left(0).size_full());
     }
     return sheen;
@@ -980,7 +982,7 @@ export default class Spaces extends View {
     return displayed;
   }
 
-  attentionBackground(address, t, visible) {
+  attentionBackground(address, visible) {
     return div().id(`attention-background-${address}`).absolute().top(0).size_full()
       .left(visible ? 0 : (this.cardWidths?.[address] ?? 300) * 0.3)
       .opacity(visible ? 1 : 0)
@@ -989,7 +991,8 @@ export default class Spaces extends View {
       .when(visible, el => el.child(globalThis.window.paint_path(
         PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%")
           .line_to("100%", "100%").line_to("0%", "100%").close().build(),
-        Background.linear_gradient(60, Background.stop("#333333", 0.7), Background.stop(t.done, 1))
+        Background.linear_gradient(60, Background.stop("#333333", 0.7),
+          Background.stop(`${WORKING_SHEEN_COLOR}${WORKING_SHEEN_PEAK_ALPHA.toString(16).padStart(2, "0")}`, 1))
       ).absolute().top(0).left(0).size_full()));
   }
 
@@ -1058,7 +1061,7 @@ export default class Spaces extends View {
       .border(on ? 2 : 1).border_color(on ? ACCENT_BORDER : t.border).bg(SUNKEN_BG)
       .on_size_change((size, cx) => this.measureCard(a.address, size, cx))
       .when(!showGradient, el => el.hover(el => el.border_color(t.input))).on_mouse_down("right", renameMenu)
-      .child(this.attentionBackground(a.address, t, showGradient))
+      .child(this.attentionBackground(a.address, showGradient))
       .when(status === "working", el => el.child(this.workingSheen(a.address)))
       .child(row.relative())
       .when(hasSiblings, el => el.child(svg("mods/zro-spaces/drag-handle.svg").size(9).absolute().left(2).top(2)
@@ -1071,7 +1074,7 @@ export default class Spaces extends View {
       .rounded(5).border(on ? 2 : 1).border_color(on ? ACCENT_BORDER : t.border).bg(SUNKEN_BG)
       .when(!showGradient, el => el.hover(el => el.border_color(t.input)))
       .tooltip(`${name} · ${label} — ${status || "unknown"}`).on_mouse_down("right", renameMenu)
-      .child(this.attentionBackground(a.address, t, showGradient))
+      .child(this.attentionBackground(a.address, showGradient))
       .on_size_change((size, cx) => this.measureCard(a.address, size, cx))
       .when(status === "working", el => el.child(this.workingSheen(a.address)))
       .child(row.relative())
