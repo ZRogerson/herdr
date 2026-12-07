@@ -55,3 +55,29 @@ test('all discovered checkouts appear, open ones deduplicate, synthetic rows nev
  assert.equal(calls.length,0);
  s.worktrees[repo]=s.worktrees[repo].filter(c=>c.branch!=='closed');assert.equal(s.ordered().length,3);
 });
+
+test('agent ordering moves siblings and persists their display order',()=>{
+ const sp=[{id:'space'}];
+ const aa=[{address:'a',space:'space'},{address:'b',space:'space'},{address:'c',space:'space'},{address:'child',space:'space'}];
+ const tt=[{address:'a'},{address:'b'},{address:'c'},{address:'child',parent:'a'}];
+ const saved=[];
+ const Spaces=load('mods/zro-spaces/main.js',{agents:()=>aa,terminals:()=>tt,localStorage:{setItem:(...args)=>saved.push(args)}});
+ const s=new Spaces();s.agentOrders={};
+ const group={space:'space',parent:null,key:JSON.stringify(['space',null])};
+ s.moveAgent(group,'c','a');
+ assert.deepEqual(Array.from(s.orderedAgents(aa.filter(a=>a.address!=='child'),group.key),a=>a.address),['c','a','b']);
+ assert.equal(saved.length,1);
+ s.moveAgent(group,'child','a');
+ assert.equal(saved.length,1);
+});
+
+test('space dragging stays within its machine',()=>{
+ const sp=[{id:'one',machine:null},{id:'two',machine:null},{id:'remote',machine:'server'}];
+ const calls=[];
+ const Spaces=load('mods/zro-spaces/main.js',{spaces:()=>sp,run:(...args)=>calls.push(args)});
+ const s=new Spaces();s.pressed='one';s.over='two';s.finishSpaceDrag();
+ assert.equal(calls[0][0],'space.move');
+ assert.equal(calls[0][1].index,2);
+ s.pressed='one';s.over='remote';s.finishSpaceDrag();
+ assert.equal(calls.length,1);
+});

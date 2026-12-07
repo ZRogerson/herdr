@@ -118,6 +118,12 @@ export default class Spaces extends View {
     this.born = {};
     this.pressed = null;
     this.over = null;
+    this.agentPressed = null;
+    this.agentOver = null;
+    try {
+      this.agentOrders = JSON.parse(localStorage.getItem("zro.agent.orders") ?? "{}");
+      if (!this.agentOrders || typeof this.agentOrders !== "object" || Array.isArray(this.agentOrders)) this.agentOrders = {};
+    } catch { this.agentOrders = {}; }
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
@@ -432,6 +438,43 @@ export default class Spaces extends View {
     openOverlay({ mod: "zro-menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
   }
 
+  orderedAgents(items, group) {
+    const order = this.agentOrders[group] ?? [];
+    if (!Array.isArray(order)) return items;
+    const ranks = new Map(order.map((address, index) => [address, index]));
+    return [...items].sort((a, b) => (ranks.get(a.address) ?? Infinity) - (ranks.get(b.address) ?? Infinity));
+  }
+
+  moveAgent(group, from, to) {
+    const members = agents().filter(a => a.space === group.space);
+    const terminalsByAddress = new Map(terminals().map(t => [t.address, t]));
+    const sibling = a => {
+      let parent = terminalsByAddress.get(a.address)?.parent;
+      while (parent && !members.some(m => m.address === parent)) parent = terminalsByAddress.get(parent)?.parent;
+      return (parent ?? null) === group.parent;
+    };
+    const siblings = this.orderedAgents(members.filter(sibling), group.key).map(a => a.address);
+    if (!siblings.includes(from) || !siblings.includes(to) || from === to) return;
+    siblings.splice(siblings.indexOf(from), 1);
+    siblings.splice(siblings.indexOf(to), 0, from);
+    this.agentOrders[group.key] = siblings;
+    localStorage.setItem("zro.agent.orders", JSON.stringify(this.agentOrders));
+  }
+
+  finishSpaceDrag() {
+    const from = this.pressed, over = this.over;
+    this.pressed = null;
+    this.over = null;
+    if (!from) return;
+    if (over && over !== from) {
+      const source = spaces().find(s => s.id === from);
+      const target = spaces().find(s => s.id === over);
+      if (source && target && (source.machine ?? null) === (target.machine ?? null)) {
+        run("space.move", { id: from, index: spaces().findIndex(s => s.id === over) + 1 });
+      }
+    } else if (over === from) run("space.select", { id: from });
+  }
+
   orderingDue(now) {
     return this.ordering && now - this.ordering.at >= 1000
       && this.ordering.machines.every(name => machines().some(m => m.name === name && m.layout === "ready"));
@@ -556,17 +599,21 @@ export default class Spaces extends View {
         return false;
       };
       const rows = [];
-      const visit = (a, depth, visited = new Set()) => {
+      const visit = (a, depth, parent = null, visited = new Set()) => {
         if (visited.has(a.address)) return;
         visited.add(a.address);
         if (memberIds.has(a.address)) navigation.push(a.address);
-        rows.push(this.agentRow(a, t, collapsed, 16 + depth * 14, removingRow));
-        for (const child of allTerminals.filter(k => k.parent === a.address && k.state === "live")) {
-          visit(allAgents.find(k => k.address === child.address) ?? child, depth + 1, visited);
+        const group = { space: r.w.id, parent, key: JSON.stringify([r.w.id, parent]) };
+        rows.push(this.agentRow(a, t, collapsed, 16 + depth * 14, removingRow, group));
+        const children = allTerminals.filter(k => k.parent === a.address && k.state === "live")
+          .map(child => allAgents.find(k => k.address === child.address) ?? child);
+        for (const child of this.orderedAgents(children, JSON.stringify([r.w.id, a.address]))) {
+          visit(child, depth + 1, a.address, visited);
         }
       };
       const folded = !collapsed && Boolean((shared("zro.spaces.folded") ?? {})[r.w.id]);
-      if (!folded) members.filter(a => !nested(a)).forEach(a => visit(a, 0));
+      if (!folded) this.orderedAgents(members.filter(a => !nested(a)), JSON.stringify([r.w.id, null]))
+        .forEach(a => visit(a, 0));
       return v_flex().id(`worktree-card-${r.w.id}`).relative().flex_none().mt(index > 0 ? 8 : 0)
         .on_size_change((size, cx) => {
           this.worktreeSizes ??= {};
@@ -761,16 +808,13 @@ export default class Spaces extends View {
           cx.notify();
         }
       })
-      .on_mouse_up("left", (_e, cx) => {
-        const from = this.pressed;
-        const over = this.over;
-        this.pressed = null;
-        this.over = null;
-        if (from !== null && over === w.id && from !== w.id) {
-          const index = spaces().findIndex(s => s.id === w.id);
-          if (index !== -1) run("space.move", { id: from, index: index + 1 });
-        } else if (from === w.id) run("space.select", { id: w.id });
-        cx.notify();
+      .on_window_mouse_move((e, cx) => {
+        if (this.pressed === w.id && e.pressed_button !== "left") {
+          this.pressed = null; this.over = null; cx.notify();
+        }
+      })
+      .on_window_mouse_up("left", (_e, cx) => {
+        if (this.pressed === w.id) { this.finishSpaceDrag(); cx.notify(); }
       })
       .on_mouse_down("right", () => this.menu(w))
       .child(
@@ -869,7 +913,37 @@ export default class Spaces extends View {
       ).absolute().top(0).left(0).size_full()));
   }
 
-  agentRow(a, t, collapsed, indent, removing) {
+  draggableAgent(card, a, group, t, activate) {
+    const pressed = this.agentPressed;
+    return card
+      .when(pressed?.address === a.address && this.agentOver !== a.address, el => el.opacity(0.5))
+      .when(pressed && pressed.group.key === group.key && this.agentOver === a.address && pressed.address !== a.address,
+        el => el.child(div().absolute().left(0).right(0).top(0).h(2).bg(t.accent)))
+      .on_mouse_down("left", () => {
+        this.agentPressed = { address: a.address, group };
+        this.agentOver = a.address;
+      })
+      .on_mouse_move((_e, cx) => {
+        const over = this.agentPressed?.group.key === group.key ? a.address : null;
+        if (this.agentPressed && this.agentOver !== over) { this.agentOver = over; cx.notify(); }
+      })
+      .on_window_mouse_move((e, cx) => {
+        if (this.agentPressed?.address === a.address && e.pressed_button !== "left") {
+          this.agentPressed = null; this.agentOver = null; cx.notify();
+        }
+      })
+      .on_window_mouse_up("left", (_e, cx) => {
+        if (this.agentPressed?.address !== a.address) return;
+        const over = this.agentOver;
+        this.agentPressed = null;
+        this.agentOver = null;
+        if (over && over !== a.address) this.moveAgent(group, a.address, over);
+        else if (over === a.address) activate();
+        cx.notify();
+      });
+  }
+
+  agentRow(a, t, collapsed, indent, removing, group) {
     const status = this.displayedAgentStatus(a.address, a.status === "error" ? "blocked" : a.status);
     const color = t[status] ?? t.dim;
     const attention = status === "done" || status === "blocked";
@@ -895,28 +969,28 @@ export default class Spaces extends View {
       .child(image(`mods/zro-spaces/doomguy-faces/${face}.png`).w(28).h(34)));
     if (!collapsed) row.child(div().flex_1().min_w(0).truncate().text_size(14).text_color(on ? t.foreground : t.muted).child(label));
     if (!collapsed && status !== "working" && !attention) row.child(div().size(6).flex_none().rounded(3).when(status === "idle", el => el.border(1).border_color(color)).when(status !== "idle", el => el.bg(color)));
-    if (collapsed) return div().id(`nested-agent-${a.address}`).relative().overflow_hidden().rounded(4).pt(4).pb(4)
+    if (collapsed) return this.draggableAgent(div().id(`nested-agent-${a.address}`).relative().overflow_hidden().rounded(4).pt(4).pb(4)
       .cursor_pointer().border(on ? 2 : 1).border_color(on ? t.accent : t.border).bg("#333333")
       .on_size_change((size, cx) => this.measureCard(a.address, size, cx))
-      .when(!showGradient, el => el.hover(el => el.bg("#3A3A3A"))).on_click(activate).on_mouse_down("right", renameMenu)
+      .when(!showGradient, el => el.hover(el => el.bg("#3A3A3A"))).on_mouse_down("right", renameMenu)
       .child(this.attentionBackground(a.address, t, showGradient))
       .when(status === "working", el => el.child(this.workingSheen(a.address)))
-      .child(row.relative());
+      .child(row.relative()), a, group, t, activate);
     const known = typeof data?.hp === "number" && Number.isFinite(data.hp);
     const used = known ? Math.max(0, Math.min(100, 100 - data.hp)) : 0;
     const old = known && Date.now() / 1000 - data.updatedAt > 300;
     const description = known ? `Context used: ${Math.round(used)}%${old ? " · last reported value" : ""}` : "Context usage unavailable";
-    return v_flex().id(`nested-agent-${a.address}`).relative().overflow_hidden().flex_none().ml(indent).mr(8).mt(4).pt(4)
+    return this.draggableAgent(v_flex().id(`nested-agent-${a.address}`).relative().overflow_hidden().flex_none().ml(indent).mr(8).mt(4).pt(4)
       .rounded(5).border(on ? 2 : 1).border_color(on ? t.accent : t.border).cursor_pointer().bg("#333333")
       .when(on, el => el.border_color(t.accent)).when(!showGradient, el => el.hover(el => el.bg("#3A3A3A")))
-      .tooltip(`${name} · ${label} — ${status || "unknown"}`).on_click(activate).on_mouse_down("right", renameMenu)
+      .tooltip(`${name} · ${label} — ${status || "unknown"}`).on_mouse_down("right", renameMenu)
       .child(this.attentionBackground(a.address, t, showGradient))
       .on_size_change((size, cx) => this.measureCard(a.address, size, cx))
       .when(status === "working", el => el.child(this.workingSheen(a.address)))
       .child(row.relative())
       .child(v_flex().relative().px(8).pb(6)
         .child(div().id(`context-${a.address}`).w_full().h(5).rounded(3).bg(t.border).overflow_hidden().tooltip(description)
-          .when(known, el => el.child(div().h_full().w(`${used}%`).rounded(3).bg(t.accent)))));
+          .when(known, el => el.child(div().h_full().w(`${used}%`).rounded(3).bg(t.accent))))), a, group, t, activate);
   }
 
   render() {
@@ -951,7 +1025,6 @@ export default class Spaces extends View {
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
         .children(list));
   }
 }

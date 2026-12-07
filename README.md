@@ -37,6 +37,11 @@ it. Machine sections stay expanded; collapsing a repository space hides its
 worktrees and agents. Local Git directory changes and periodic refreshes
 update the list.
 
+Drag a space card to change its order within the same machine. Drag an agent
+card onto another card in its group to reorder them; sub-agents stay with their
+parent. Agent card order is saved locally and also controls next/previous agent
+navigation.
+
 ## Worktree notes and agent skill
 
 The **Notes** button opens a right pane with one Markdown note per linked
