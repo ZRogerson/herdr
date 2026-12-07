@@ -1,0 +1,2 @@
+Transparent Doomguy face PNGs from https://github.com/n3r0bi0m4n/doomguy
+Used as individual frames for the agent cards.

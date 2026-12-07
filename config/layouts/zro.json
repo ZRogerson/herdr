@@ -68,7 +68,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "master-tabs"
+            "mod": "zro-tabs"
           },
           "size": {
             "px": 42
@@ -128,6 +128,13 @@
                       "type": "block",
                       "content": {
                         "mod": "better-changes"
+                      }
+                    },
+                    {
+                      "id": "notes",
+                      "type": "block",
+                      "content": {
+                        "mod": "zro-notes"
                       }
                     }
                   ],

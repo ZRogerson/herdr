@@ -5,7 +5,8 @@
 
 import { View, div, image, svg, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { appHome, checking, agents, terminals, focused, setAgentOrder, spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { appHome, checking, agents, terminals, focused, setAgentOrder, spaces, machines, panes, run, openOverlay, notify, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { removeWorktree } from "./worktree-removal.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -53,6 +54,44 @@ async function both(a, b) {
 // that draws space avatars): one strong color per hue, light and dark alike.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
+// All 42 transparent portraits in sheet order. Context usage moves from the
+// healthy top row to the injured bottom row; working agents use columns 0–7.
+// The extra face at the end of the first row is god mode, and the extra face
+// at the end of the last row is death.
+const DOOM_FACES = [
+  [4, 5, 6, 7, 8, 3, 1, 2, 42],
+  [11, 12, 14, 15, 16, 13, 9, 10],
+  [20, 21, 22, 23, 24, 19, 17, 18],
+  [28, 29, 30, 31, 32, 27, 25, 26],
+  [36, 37, 38, 39, 40, 35, 33, 34, 41],
+];
+const DOOM_GOD = DOOM_FACES[0][8];
+const DOOM_DEAD = DOOM_FACES[4][8];
+const DOOM_IDLE_COLUMN = 1; // Face #2 in each health row.
+
+function nextDoomAnimation() {
+  const frames = [1]; // Start on face #2.
+  const repeats = 2 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < repeats; i++) frames.push(2, 1, 0, 1); // 2, 3, 2, 1, 2, ...
+  if (Math.random() < 0.5) {
+    const first = Math.random() < 0.5 ? 3 : 4;
+    const second = first === 3 ? 4 : 3;
+    const switches = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < switches; i++) frames.push(first, second); // 4 and 5
+  } else {
+    frames.push(5 + Math.floor(Math.random() * 3)); // 6, 7, or 8 once
+  }
+  return { frames, index: 0, column: DOOM_IDLE_COLUMN };
+}
+
+function doomFace(status, hp, column, removing) {
+  if (removing) return DOOM_DEAD;
+  if (status === "blocked" || status === "done" || status === "error") return DOOM_GOD;
+  const used = typeof hp === "number" && Number.isFinite(hp) ? Math.max(0, Math.min(100, 100 - hp)) : 0;
+  const row = Math.min(4, Math.floor(used / 20));
+  return DOOM_FACES[row][status === "working" ? (column ?? DOOM_IDLE_COLUMN) : DOOM_IDLE_COLUMN];
+}
+
 // A space speaks up only when something in it needs you.
 export function glyph(status) {
   return status === "blocked" || status === "done" ? "●" : "·";
@@ -64,6 +103,7 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
+    this.worktrees = {};
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
@@ -88,9 +128,11 @@ export default class Spaces extends View {
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     this.usage = {};
+    this.faceAnimations = {};
     this.sheenMoving = false;
     const sweep = (cx) => {
-      if (checking() || !agents().some(a => a.status === "working")) return;
+      const removing = (shared("zro-worktree.remove-jobs") ?? []).length > 0;
+      if (!removing && (checking() || !agents().some(a => a.status === "working"))) return;
       this.sheenMoving = false;
       cx.notify();
       cx.spawn(async cx => {
@@ -102,10 +144,12 @@ export default class Spaces extends View {
         cx.notify();
       });
     };
+    this.startSheen = sweep;
     sweep(cx);
     cx.timer.every(2600, sweep);
     this.refreshUsage(cx);
     cx.timer.every(15000, cx => this.refreshUsage(cx));
+    cx.timer.every(400, cx => this.tickFaces(cx));
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
@@ -131,13 +175,64 @@ export default class Spaces extends View {
     });
   }
 
+  tickFaces(cx) {
+    const currentAgents = agents();
+    const working = new Set(currentAgents.filter(a => a.status === "working").map(a => a.address));
+    for (const address of Object.keys(this.faceAnimations)) if (!working.has(address)) delete this.faceAnimations[address];
+    if (!working.size) return;
+    for (const address of working) {
+      let animation = this.faceAnimations[address];
+      if (!animation || animation.index >= animation.frames.length) animation = this.faceAnimations[address] = nextDoomAnimation();
+      animation.column = animation.frames[animation.index++];
+    }
+    cx.notify();
+  }
+
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes());
+    this.processRemoval(cx);
+    const removed = shared("zro-worktree.removed");
+    if (removed && removed.at !== this.removedAt) {
+      this.removedAt = removed.at;
+      const repo = JSON.stringify([removed.on ?? null, `${removed.main}/.git`]);
+      this.worktrees[repo] = (this.worktrees[repo] ?? []).filter(c => c.path !== removed.top);
+      for (const [key, git] of Object.entries(this.git)) if (git?.repo === repo) due.add(key);
+      cx.notify();
+    }
     if (due.size) this.refreshGit(due, cx);
     if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now)) cx.notify();
+  }
+
+  processRemoval(cx) {
+    if (this.removalBusy) return;
+    const job = (shared("zro-worktree.remove-jobs") ?? [])[0];
+    if (!job) return;
+    this.removalBusy = true;
+    this.startSheen?.(cx);
+    const key = JSON.stringify([job.on ?? null, job.repo.top]);
+    const errors = { ...(shared("zro-worktree.remove-errors") ?? {}) };
+    delete errors[key];
+    setShared("zro-worktree.remove-errors", errors);
+    cx.spawn(async cx => {
+      let error, removed = false;
+      try { await removeWorktree(job); }
+      catch (cause) { error = String(cause?.message ?? cause); removed = Boolean(cause?.removed); }
+      setShared("zro-worktree.remove-jobs", (shared("zro-worktree.remove-jobs") ?? []).filter(item => item.id !== job.id));
+      if (!error || removed)
+        setShared("zro-worktree.removed", { top: job.repo.top, main: job.repo.main, on: job.on, at: Date.now() });
+      if (error) {
+        setShared("zro-worktree.remove-errors", { ...(shared("zro-worktree.remove-errors") ?? {}), [key]: error });
+        notify({ title: `Could not remove ${job.repo.branch || job.repo.name}`, body: error, level: "error" });
+      } else {
+        notify({ title: `Removed worktree ${job.repo.branch || job.repo.name}` });
+      }
+      this.removalBusy = false;
+      cx.notify();
+      this.processRemoval(cx);
+    });
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
@@ -178,7 +273,7 @@ export default class Spaces extends View {
     if (window().active) {
       for (const k of keys) {
         const asks = this.git[k] || this.unsure.has(k);
-        if (asks && !this.folded.has(JSON.parse(k)[0]) && now - (this.checked[k] ?? 0) > FALLBACK) due.add(k);
+        if (asks && now - (this.checked[k] ?? 0) > FALLBACK) due.add(k);
       }
     }
     return due;
@@ -291,8 +386,17 @@ export default class Spaces extends View {
       );
       const name = repo.endsWith("/.git") ? base(repo.slice(0, -5)) : base(repo).replace(/\.git$/, "");
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
-      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git` };
+      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), top, linked: repo !== `${top}/.git` };
       this.git[key] = info;
+      const listing = await exec("git", ["worktree", "list", "--porcelain", "-z"], { cwd, on });
+      if (listing.code === 0) {
+        this.worktrees[info.repo] = listing.stdout.split("\0\0").flatMap(block => {
+          const fields = block.split("\0");
+          const path = fields.find(l => l.startsWith("worktree "))?.slice(9);
+          if (!path || fields.includes("bare")) return [];
+          return [{ path, branch: fields.find(l => l.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "") ?? "(detached)" }];
+        });
+      }
       if (!on) this.watch(repo, cx);
     } catch {
       // Couldn't ask (the machine is away): keep what it showed, look again later.
@@ -325,7 +429,7 @@ export default class Spaces extends View {
 
   menu(w) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "master-menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+    openOverlay({ mod: "zro-menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
   }
 
   orderingDue(now) {
@@ -338,7 +442,12 @@ export default class Spaces extends View {
     const sp = spaces(), ps = panes();
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
-    const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
+    const list = sp.map((w, i) => {
+      const g = this.git[where(w, ps)] ?? null;
+      // Unnamed worktree spaces keep the branch label used before opening.
+      const label = g?.linked && !w.named && g.branch !== "(detached)" ? g.branch : w.name;
+      return { w: { ...w, name: label }, i, g };
+    });
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
     const out = [];
@@ -349,7 +458,7 @@ export default class Spaces extends View {
       if (!r.g || r.g.linked || placed.has(r.g.repo)) continue;
       placed.add(r.g.repo);
       const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
-      kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
+      kids.forEach((k, n) => out.push({ ...k, parent: r.w.id, tree: n === kids.length - 1 ? "└─" : "├─" }));
     }
     // Simulate the batch so later indexes include earlier moves. An attempted
     // write can lose a sync conflict: allow the echo to settle before retrying.
@@ -370,16 +479,69 @@ export default class Spaces extends View {
       }
       this.ordering.machines = [...moved];
     }
-    return out.filter(r => this.shown.has(r.w.id));
+    // Unopened checkouts are display-only rows: do not create terminals or reorder
+    // core spaces until the user opens one. Deduplicate against resolved checkout roots.
+    const result = [];
+    const added = new Set();
+    for (const r of out) {
+      result.push(r);
+      if (!r.g || added.has(r.g.repo)) continue;
+      added.add(r.g.repo);
+      const known = list.filter(k => k.g?.repo === r.g.repo);
+      for (const c of this.worktrees[r.g.repo] ?? []) {
+        if (known.some(k => k.g.top === c.path) || sp.some(w =>
+          (w.machine ?? null) === (r.w.machine ?? null) && place(w, ps) === c.path)) continue;
+        result.push({ unopened: true, checkout: c, parent: r.w.id, tree: true,
+          w: { id: `checkout:${r.g.repo}:${c.path}`, name: c.branch, machine: r.w.machine, active: false } });
+      }
+    }
+    return result;
   }
 
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
-    const rows = this.ordered();
+    const allRows = this.ordered();
+    const removing = new Set((shared("zro-worktree.remove-jobs") ?? []).map(job => JSON.stringify([job.on ?? null, job.repo.top])));
+    const removeErrors = shared("zro-worktree.remove-errors") ?? {};
+    const foldState = shared("zro.spaces.folded") ?? {};
+    this.childCounts = new Map();
+    for (const r of allRows) if (r.parent) this.childCounts.set(r.parent, (this.childCounts.get(r.parent) ?? 0) + 1);
+    const rows = allRows.filter(r => !r.parent || !foldState[r.parent]);
+    this.activeParent = allRows.find(r => r.w.active && r.parent && foldState[r.parent])?.parent ?? null;
     const allAgents = agents();
     const allTerminals = terminals();
     const navigation = [];
-    const draw = (r) => {
+    const draw = (r, index) => {
+      const path = r.unopened ? r.checkout.path : r.g?.top;
+      const key = JSON.stringify([r.w.machine ?? null, path]);
+      const removingRow = removing.has(key);
+      const removeError = removeErrors[key];
+      if (r.unopened) return div().id(r.w.id).relative().overflow_hidden().flex_none().mt(index > 0 ? 8 : 0).ml(collapsed ? 0 : 24).px(8).h(38)
+        .rounded(5).bg("#272727").text_color(t.muted).cursor_pointer().hover(el => el.bg(t.hover))
+        .on_size_change((size, cx) => {
+          this.worktreeSizes ??= {};
+          const old = this.worktreeSizes[r.w.id];
+          if (old?.width !== size.width || old?.height !== size.height) {
+            this.worktreeSizes[r.w.id] = size;
+            cx.notify();
+          }
+        })
+        .tooltip(removeError || r.checkout.path).on_click(() => {
+          const existing = spaces().find(w => (w.machine ?? null) === (r.w.machine ?? null)
+            && place(w, panes()) === r.checkout.path);
+          if (existing) run("space.select", { id: existing.id });
+          else run("space.new", { folder: r.checkout.path, machine: r.w.machine ?? "" });
+        }).on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({ mod: "zro-menu", kind: "popup", width: 230, height: 120,
+            props: { tab: "checkout", target: { folder: r.checkout.path, machine: r.w.machine ?? null, name: r.w.name } } });
+        }).when(removingRow && this.worktreeSizes?.[r.w.id], el => el.child(this.worktreeRemovalSheen(r.w.id)))
+          .child(h_flex().h_full().items_center().gap(8)
+          .child(svg("mods/workspace-chrome/branch.svg").size(13))
+          .child(div().min_w(0).truncate().child(collapsed ? "↗" : r.w.name))
+          .when(removingRow, el => el.child(div().text_color(t.ansi1).child("Removing…")))
+          .when(Boolean(removeError), el => el.child(div().text_color(t.blocked).child("Removal failed"))));
+
       const members = allAgents.filter(a => a.space === r.w.id);
       const memberIds = new Set(members.map(a => a.address));
       const terminalById = new Map(allTerminals.map(a => [a.address, a]));
@@ -398,14 +560,28 @@ export default class Spaces extends View {
         if (visited.has(a.address)) return;
         visited.add(a.address);
         if (memberIds.has(a.address)) navigation.push(a.address);
-        rows.push(this.agentRow(a, t, collapsed, (r.tree ? 44 : 22) + depth * 14));
+        rows.push(this.agentRow(a, t, collapsed, 16 + depth * 14, removingRow));
         for (const child of allTerminals.filter(k => k.parent === a.address && k.state === "live")) {
           visit(allAgents.find(k => k.address === child.address) ?? child, depth + 1, visited);
         }
       };
       const folded = !collapsed && Boolean((shared("zro.spaces.folded") ?? {})[r.w.id]);
       if (!folded) members.filter(a => !nested(a)).forEach(a => visit(a, 0));
-      return v_flex().flex_none().child(collapsed ? this.compact(r, t) : this.row(r, t)).children(rows);
+      return v_flex().id(`worktree-card-${r.w.id}`).relative().flex_none().mt(index > 0 ? 8 : 0)
+        .on_size_change((size, cx) => {
+          this.worktreeSizes ??= {};
+          const old = this.worktreeSizes[r.w.id];
+          if (old?.width !== size.width || old?.height !== size.height) {
+            this.worktreeSizes[r.w.id] = size;
+            cx.notify();
+          }
+        })
+        .when(!collapsed, el => el.ml(r.tree ? 24 : 0).rounded(8).overflow_hidden().bg("#272727").pb(rows.length ? 8 : 0))
+        .when(!collapsed && (r.w.active || this.activeParent === r.w.id) && this.worktreeSizes?.[r.w.id], el =>
+          el.child(this.worktreeBackground(r.w.id, t)))
+        .when(!collapsed && removingRow && this.worktreeSizes?.[r.w.id], el =>
+          el.child(this.worktreeRemovalSheen(r.w.id)))
+        .child(collapsed ? this.compact(r, t) : this.row(r, t)).children(rows);
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
@@ -420,7 +596,7 @@ export default class Spaces extends View {
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(38).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(14).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
       if (loading(null) && !rows.length) return [loadingRow(null)];
-      this.activeAt = rows.findIndex(r => r.w.active);
+      this.activeAt = rows.findIndex(r => r.w.active || this.activeParent === r.w.id);
       const result = rows.map(draw);
       setAgentOrder(navigation);
       return result;
@@ -433,7 +609,7 @@ export default class Spaces extends View {
       const connected = !m || machine?.state === "connected";
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
-      const folded = this.folded.has(m);
+      const folded = false; // Worktree rows must stay visible for every machine.
       const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
       const head = h_flex().id(`machine-${m ?? "local"}`).h(36).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(13).text_color(t.dim)
@@ -441,9 +617,8 @@ export default class Spaces extends View {
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
-          folded ? this.folded.delete(m) : this.folded.add(m);
-          localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
-          cx.notify();
+          // Machine sections stay expanded so no checkout disappears.
+
         })
         .when(machine?.keeps_running_after_logout === false, el => el.child(div().id(`machine-logout-${m}`)
           .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
@@ -481,13 +656,45 @@ export default class Spaces extends View {
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
       const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
-      const first = folded ? -1 : mine.findIndex(r => r.w.active);
+      const first = folded ? -1 : mine.findIndex(r => r.w.active || this.activeParent === r.w.id);
       if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
       before += items.length;
       return items;
     });
     setAgentOrder(navigation);
     return result;
+  }
+
+  worktreeBackground(id, t) {
+    const { width: w, height: h } = this.worktreeSizes[id];
+    const r = Math.min(8, w / 2, h / 2);
+    const x = `${100 * r / w}%`, right = `${100 * (1 - r / w)}%`;
+    const y = `${100 * r / h}%`, bottom = `${100 * (1 - r / h)}%`;
+    const path = PathBuilder.fill().move_to(x, "0%").line_to(right, "0%")
+      .curve_to("100%", y, "100%", "0%").line_to("100%", bottom)
+      .curve_to(right, "100%", "100%", "100%").line_to(x, "100%")
+      .curve_to("0%", bottom, "0%", "100%").line_to("0%", y)
+      .curve_to(x, "0%", "0%", "0%").close().build();
+    return globalThis.window.paint_path(path,
+      Background.linear_gradient(90, Background.stop(t.accent, 0), Background.stop("#272727", 0.3)))
+      .absolute().top(0).left(0).size_full();
+  }
+
+  worktreeRemovalSheen(id) {
+    const { width = 300, height = 38 } = this.worktreeSizes[id] ?? {};
+    const slant = height * Math.tan(Math.PI / 6);
+    const sweepWidth = 96 + slant;
+    const sheen = div().id(`removing-sheen-${id}`).absolute().top(0).w(sweepWidth).h_full()
+      .left(this.sheenMoving ? width : -sweepWidth)
+      .transition("left", { duration: this.sheenMoving ? 2200 : 0, easing: "linear" });
+    for (let i = 0; i < 48; i++) {
+      const alpha = Math.round(88 * Math.pow(Math.sin(Math.PI * (i + 0.5) / 48), 2));
+      const path = PathBuilder.fill().move_to(i * 2, 0).line_to((i + 1) * 2, 0)
+        .line_to((i + 1) * 2 + slant, height).line_to(i * 2 + slant, height).close().build();
+      sheen.child(globalThis.window.paint_path(path, `#ff5b5b${alpha.toString(16).padStart(2, "0")}`)
+        .absolute().top(0).left(0).size_full());
+    }
+    return sheen;
   }
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
@@ -514,13 +721,17 @@ export default class Spaces extends View {
   }
 
   row({ w, i, g, tree }, t) {
-    const on = w.active;
+    const on = w.active || this.activeParent === w.id;
     const folded = Boolean((shared("zro.spaces.folded") ?? {})[w.id]);
-    const foldable = Boolean(g?.linked) || agents().some(a => a.space === w.id);
+    const childCount = this.childCounts?.get(w.id) ?? 0;
+    const foldable = childCount > 0 || agents().some(a => a.space === w.id);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+    const removing = (shared("zro-worktree.remove-jobs") ?? []).some(job =>
+      job.repo.top === g?.top && (job.on ?? null) === (w.machine ?? null));
+    const removalError = (shared("zro-worktree.remove-errors") ?? {})[JSON.stringify([w.machine ?? null, g?.top])];
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -529,9 +740,8 @@ export default class Spaces extends View {
       .flex_none()
       .justify_center()
       .rounded(8)
-      .bg("#272727")
-      .when(Boolean(tree), el => el.ml(24).rounded(5))
-      .when(on, (el) => el.bg(t.selected))
+      .when(!on, el => el.bg("#272727"))
+      .when(Boolean(tree), el => el.rounded(5))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
@@ -572,7 +782,7 @@ export default class Spaces extends View {
           .when(foldable, el => el.child(div().id(`space-fold-${w.id}`).size(18).flex_none()
             .flex().items_center().justify_center().rounded(4).cursor_pointer()
             .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .tooltip(folded ? "Expand agents" : "Collapse agents")
+            .tooltip(`${folded ? "Expand" : "Collapse"} ${childCount ? "worktrees and agents" : "agents"}`)
             .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); })
             .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.pressed = null; this.over = null; })
             .on_click((_e, cx) => {
@@ -584,6 +794,10 @@ export default class Spaces extends View {
             })
             .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
+          .when(folded && childCount > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(String(childCount))))
+          .when(removing, el => el.child(div().flex_none().text_size(11).text_color(t.ansi1).child("Removing…")))
+          .when(Boolean(removalError), el => el.child(div().flex_none().text_size(11).text_color(t.blocked)
+            .tooltip(removalError).child("Removal failed")))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
       );
   }
@@ -651,11 +865,11 @@ export default class Spaces extends View {
       .when(visible, el => el.child(globalThis.window.paint_path(
         PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%")
           .line_to("100%", "100%").line_to("0%", "100%").close().build(),
-        Background.linear_gradient(60, Background.stop("#272727", 0.7), Background.stop(t.done, 1))
+        Background.linear_gradient(60, Background.stop("#333333", 0.7), Background.stop(t.done, 1))
       ).absolute().top(0).left(0).size_full()));
   }
 
-  agentRow(a, t, collapsed, indent) {
+  agentRow(a, t, collapsed, indent, removing) {
     const status = this.displayedAgentStatus(a.address, a.status === "error" ? "blocked" : a.status);
     const color = t[status] ?? t.dim;
     const attention = status === "done" || status === "blocked";
@@ -670,35 +884,37 @@ export default class Spaces extends View {
       openOverlay({ mod: "agent-name-menu", kind: "popup", width: 180, height: 48,
         props: { agentKey, value: customName || label } });
     };
-    const on = a.focused || focused()?.terminal === a.address;
+    const selection = focused();
+    const on = a.focused || (selection?.terminal ?? selection?.agent) === a.address;
     const activate = () => a.pane ? run("pane.focus", { pane: a.pane }) : run("terminal.peek", { terminal: a.address });
-    const row = h_flex().h(38).flex_none().px(8).gap(7).items_center();
-    if (!collapsed && a.program?.icon) row.child(a.program.tint
-      ? svg(a.program.icon).size(14).flex_none().text_color(t.foreground)
-      : image(a.program.icon).w(14).h(14).flex_none());
-    row.child(div().flex_1().min_w(0).truncate().text_size(14).text_color(on ? t.foreground : t.muted).child(collapsed ? name.slice(0, 1) : label));
-    if (status !== "working" && !attention) row.child(div().size(6).flex_none().rounded(3).when(status === "idle", el => el.border(1).border_color(color)).when(status !== "idle", el => el.bg(color)));
-    if (collapsed) return div().id(`nested-agent-${a.address}`).relative().overflow_hidden().rounded(4)
-      .cursor_pointer().border(1).border_color(on ? t.accent : t.border).bg("#272727")
+    const data = this.usage[a.address];
+    const face = doomFace(a.status, data?.hp, this.faceAnimations[a.address]?.column, removing);
+    const row = h_flex().h(38).flex_none().px(collapsed ? 0 : 8).gap(7).items_center()
+      .when(collapsed, el => el.justify_center());
+    row.child(div().w(30).h(34).flex_none().flex().items_center().justify_center()
+      .child(image(`mods/zro-spaces/doomguy-faces/${face}.png`).w(28).h(34)));
+    if (!collapsed) row.child(div().flex_1().min_w(0).truncate().text_size(14).text_color(on ? t.foreground : t.muted).child(label));
+    if (!collapsed && status !== "working" && !attention) row.child(div().size(6).flex_none().rounded(3).when(status === "idle", el => el.border(1).border_color(color)).when(status !== "idle", el => el.bg(color)));
+    if (collapsed) return div().id(`nested-agent-${a.address}`).relative().overflow_hidden().rounded(4).pt(4).pb(4)
+      .cursor_pointer().border(on ? 2 : 1).border_color(on ? t.accent : t.border).bg("#333333")
       .on_size_change((size, cx) => this.measureCard(a.address, size, cx))
-      .when(!showGradient, el => el.hover(el => el.bg(t.hover))).on_click(activate).on_mouse_down("right", renameMenu)
+      .when(!showGradient, el => el.hover(el => el.bg("#3A3A3A"))).on_click(activate).on_mouse_down("right", renameMenu)
       .child(this.attentionBackground(a.address, t, showGradient))
       .when(status === "working", el => el.child(this.workingSheen(a.address)))
       .child(row.relative());
-    const data = this.usage[a.address];
     const known = typeof data?.hp === "number" && Number.isFinite(data.hp);
     const used = known ? Math.max(0, Math.min(100, 100 - data.hp)) : 0;
     const old = known && Date.now() / 1000 - data.updatedAt > 300;
     const description = known ? `Context used: ${Math.round(used)}%${old ? " · last reported value" : ""}` : "Context usage unavailable";
-    return v_flex().id(`nested-agent-${a.address}`).relative().overflow_hidden().flex_none().ml(Math.max(0, indent - 8)).my(4)
-      .rounded(5).border(1).border_color(t.border).cursor_pointer().bg("#272727")
-      .when(on, el => el.border_color(t.accent)).when(!showGradient, el => el.hover(el => el.bg(t.hover)))
+    return v_flex().id(`nested-agent-${a.address}`).relative().overflow_hidden().flex_none().ml(indent).mr(8).mt(4).pt(4)
+      .rounded(5).border(on ? 2 : 1).border_color(on ? t.accent : t.border).cursor_pointer().bg("#333333")
+      .when(on, el => el.border_color(t.accent)).when(!showGradient, el => el.hover(el => el.bg("#3A3A3A")))
       .tooltip(`${name} · ${label} — ${status || "unknown"}`).on_click(activate).on_mouse_down("right", renameMenu)
       .child(this.attentionBackground(a.address, t, showGradient))
       .on_size_change((size, cx) => this.measureCard(a.address, size, cx))
       .when(status === "working", el => el.child(this.workingSheen(a.address)))
       .child(row.relative())
-      .child(v_flex().relative().px(8).pb(10)
+      .child(v_flex().relative().px(8).pb(6)
         .child(div().id(`context-${a.address}`).w_full().h(5).rounded(3).bg(t.border).overflow_hidden().tooltip(description)
           .when(known, el => el.child(div().h_full().w(`${used}%`).rounded(3).bg(t.accent)))));
   }
