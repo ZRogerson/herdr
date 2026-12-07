@@ -564,6 +564,11 @@ export default class Spaces extends View {
       children.set(r.parent, siblings);
     }
     const visibleRows = collapsed ? rows : rows.filter(r => !r.parent);
+    const topLevelCounts = new Map();
+    for (const r of visibleRows) {
+      const machine = r.w.machine ?? null;
+      topLevelCounts.set(machine, (topLevelCounts.get(machine) ?? 0) + 1);
+    }
     this.activeParent = allRows.find(r => r.w.active && r.parent && foldState[r.parent])?.parent ?? null;
     const allAgents = agents();
     const allTerminals = terminals();
@@ -573,7 +578,7 @@ export default class Spaces extends View {
       const key = JSON.stringify([r.w.machine ?? null, path]);
       const removingRow = removing.has(key);
       const removeError = removeErrors[key];
-      if (r.unopened) return div().id(r.w.id).relative().overflow_hidden().flex_none().mt(index > 0 ? 8 : 0).ml(collapsed ? 0 : 8).mr(collapsed ? 0 : 8).px(8).h(38)
+      if (r.unopened) return div().id(r.w.id).relative().overflow_hidden().flex_none().mt(index > 0 ? 16 : 0).ml(collapsed ? 0 : 8).mr(collapsed ? 0 : 8).px(8).h(38)
         .rounded(5).bg(worktreeBg).border_1().border_color(t.border).text_color(t.muted)
         .cursor_pointer().hover(el => el.border_color(t.input))
         .on_size_change((size, cx) => {
@@ -597,8 +602,7 @@ export default class Spaces extends View {
           .child(h_flex().h_full().w_full().items_center().gap(8)
           .child(div().flex_1().min_w(0).truncate().child(collapsed ? "↗" : r.w.name))
           .when(removingRow, el => el.child(div().text_color(t.ansi1).child("Removing…")))
-          .when(Boolean(removeError), el => el.child(div().text_color(t.blocked).child("Removal failed")))
-          .child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)));
+          .when(Boolean(removeError), el => el.child(div().text_color(t.blocked).child("Removal failed"))));
 
       const members = allAgents.filter(a => a.space === r.w.id);
       const memberIds = new Set(members.map(a => a.address));
@@ -614,25 +618,29 @@ export default class Spaces extends View {
         return false;
       };
       const rows = [];
-      const visit = (a, depth, parent = null, visited = new Set()) => {
+      const visit = (a, depth, parent = null, siblingCount = 1, visited = new Set()) => {
         if (visited.has(a.address)) return;
         visited.add(a.address);
         if (memberIds.has(a.address)) navigation.push(a.address);
         const group = { space: r.w.id, parent, key: JSON.stringify([r.w.id, parent]) };
-        rows.push(this.agentRow(a, t, collapsed, 16 + depth * 14, removingRow, group,
-          (r.parent ? 4 : 3) + depth));
+        rows.push(this.agentRow(a, t, collapsed, 16 + depth * 14, removingRow, group, siblingCount > 1));
         const children = allTerminals.filter(k => k.parent === a.address && k.state === "live")
           .map(child => allAgents.find(k => k.address === child.address) ?? child);
         for (const child of this.orderedAgents(children, JSON.stringify([r.w.id, a.address]))) {
-          visit(child, depth + 1, a.address, visited);
+          visit(child, depth + 1, a.address, children.length, visited);
         }
       };
       const folded = !collapsed && Boolean((shared("zro.spaces.folded") ?? {})[r.w.id]);
-      if (!folded) this.orderedAgents(members.filter(a => !nested(a)), JSON.stringify([r.w.id, null]))
-        .forEach(a => visit(a, 0));
+      if (!folded) {
+        const roots = this.orderedAgents(members.filter(a => !nested(a)), JSON.stringify([r.w.id, null]));
+        roots.forEach(a => visit(a, 0, null, roots.length));
+      }
       const worktree = Boolean(r.parent);
       const childRows = children.get(r.w.id) ?? [];
-      return v_flex().id(`worktree-card-${r.w.id}`).relative().flex_none().mt(index > 0 ? 8 : 0)
+      const hasSpaceSiblings = worktree
+        ? (children.get(r.parent) ?? []).filter(child => !child.unopened).length > 1
+        : (topLevelCounts.get(r.w.machine ?? null) ?? 0) > 1;
+      return v_flex().id(`worktree-card-${r.w.id}`).relative().flex_none().mt(index > 0 ? 16 : 0)
         .on_size_change((size, cx) => {
           this.worktreeSizes ??= {};
           const old = this.worktreeSizes[r.w.id];
@@ -641,16 +649,16 @@ export default class Spaces extends View {
             cx.notify();
           }
         })
-        .when(!collapsed, el => el.ml(worktree ? 8 : 0).mr(worktree ? 8 : 0).rounded(8).overflow_hidden()
+        .when(!collapsed, el => el.ml(worktree ? 8 : 0).mr(8).rounded(8).overflow_hidden()
           .bg(worktree ? worktreeBg : spaceBg).border_1()
           .border_color(r.w.active || this.activeParent === r.w.id ? ACCENT_BORDER : t.border)
           .when(!r.w.active, card => card.hover(hovered => hovered.border_color(t.input)))
-          .pb(rows.length || childRows.length ? 8 : 0))
+          .pb(rows.length || childRows.length ? 16 : 0))
         .when(!collapsed && (r.w.active || this.activeParent === r.w.id) && this.worktreeSizes?.[r.w.id], el =>
           el.child(this.worktreeBackground(r.w.id, t, worktree ? worktreeBg : spaceBg)))
         .when(!collapsed && removingRow && this.worktreeSizes?.[r.w.id], el =>
           el.child(this.worktreeRemovalSheen(r.w.id)))
-        .child(collapsed ? this.compact(r, t) : this.row(r, t)).children(rows)
+        .child(collapsed ? this.compact(r, t) : this.row(r, t, hasSpaceSiblings)).children(rows)
         .children(childRows.map((child, i) => draw(child, i)));
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
@@ -786,14 +794,14 @@ export default class Spaces extends View {
       .gap(5)
       .justify_end()
       .items_center()
-      .text_size(13.5)
+      .text_size(tree ? 12 : 13.5)
       .text_color(t.dim)
       .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
-  row({ w, i, g, tree }, t) {
+  row({ w, i, g, tree }, t, hasSiblings) {
     const [, , spaceBg, worktreeBg] = layerShades(t);
     const on = w.active || this.activeParent === w.id;
     const folded = Boolean((shared("zro.spaces.folded") ?? {})[w.id]);
@@ -806,6 +814,37 @@ export default class Spaces extends View {
     const removing = (shared("zro-worktree.remove-jobs") ?? []).some(job =>
       job.repo.top === g?.top && (job.on ?? null) === (w.machine ?? null));
     const removalError = (shared("zro-worktree.remove-errors") ?? {})[JSON.stringify([w.machine ?? null, g?.top])];
+    const button = (id, icon, tip, action) => div().id(id).size(24).flex_none().flex()
+      .items_center().justify_center().rounded(5).cursor_pointer().text_color(t.dim)
+      .hover(el => el.bg(t.hover).text_color(t.foreground)).tooltip(tip)
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); })
+      .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.pressed = null; this.over = null; })
+      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); })
+      .child(svg(`mods/workspace-chrome/${icon}.svg`).size(13));
+    const close = (cx) => {
+      if (g?.linked) {
+        openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 600,
+          props: { space: w.id, action: "remove" } });
+        return;
+      }
+      if (g) return run("space.close", { id: w.id });
+      const folder = place(w, panes());
+      if (!folder) return run("space.close", { id: w.id });
+      cx.spawn(async () => {
+        try {
+          const [top, common] = await both(
+            exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder, on: w.machine }),
+            exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: folder, on: w.machine }),
+          );
+          if (top.code === 0 && common.code === 0 && common.stdout.trim() !== `${top.stdout.trim()}/.git`)
+            openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 600,
+              props: { space: w.id, action: "remove" } });
+          else if ((top.code === 0 && common.code === 0) || /not a git repository/i.test(top.stderr))
+            run("space.close", { id: w.id });
+          else notify({ title: "Could not check whether this space is a worktree", level: "error" });
+        } catch { notify({ title: "Could not check whether this space is a worktree", level: "error" }); }
+      });
+    };
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -850,8 +889,8 @@ export default class Spaces extends View {
         h_flex()
           .gap(9)
           .items_center()
-          .child(svg("mods/zro-spaces/drag-handle.svg").size(14).flex_none()
-            .text_color(t.dim).cursor_grab().tooltip("Drag to reorder space"))
+          .when(hasSiblings, el => el.child(svg("mods/zro-spaces/drag-handle.svg").size(14).flex_none()
+            .text_color(t.dim).cursor_grab().tooltip("Drag to reorder space")))
           .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(12.5).font_bold().text_color("#ffffff").child([...w.name][0]?.toUpperCase() ?? "?")))
           .when(foldable, el => el.child(div().id(`space-fold-${w.id}`).size(18).flex_none()
             .flex().items_center().justify_center().rounded(4).cursor_pointer()
@@ -867,13 +906,23 @@ export default class Spaces extends View {
               cx.notify();
             })
             .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))))
-          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
+          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_size(tree ? 18 : 20)
+            .text_color(t.foreground)
+            .on_mouse_down("left", (e, cx) => {
+              if (e.click_count !== 2) return;
+              cx.stop_propagation();
+              this.pressed = null; this.over = null;
+              run("space.rename", { id: w.id });
+            }).child(w.name))
           .when(folded && childCount > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(String(childCount))))
           .when(removing, el => el.child(div().flex_none().text_size(11).text_color(t.ansi1).child("Removing…")))
           .when(Boolean(removalError), el => el.child(div().flex_none().text_size(11).text_color(t.blocked)
             .tooltip(removalError).child("Removal failed")))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
-          .when(Boolean(tree), el => el.child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim))),
+          .when(Boolean(g), el => el.child(button(`space-new-worktree-${w.id}`, "plus", "Open or create worktree", () =>
+            openOverlay({ mod: "zro-worktree", kind: "dialog", width: 560, height: 480,
+              props: { space: w.id, action: "open" } }))))
+          .child(button(`space-close-${w.id}`, "x", g?.linked ? "Remove worktree" : "Close space", close)),
       );
   }
 
@@ -976,7 +1025,7 @@ export default class Spaces extends View {
       });
   }
 
-  agentRow(a, t, collapsed, indent, removing, group, layer) {
+  agentRow(a, t, collapsed, indent, removing, group, hasSiblings) {
     const status = this.displayedAgentStatus(a.address, a.status === "error" ? "blocked" : a.status);
     const color = t[status] ?? t.dim;
     const attention = status === "done" || status === "blocked";
@@ -993,36 +1042,33 @@ export default class Spaces extends View {
     };
     const selection = focused();
     const on = a.focused || (selection?.terminal ?? selection?.agent) === a.address;
-    // Canvas, page, space, and worktree advance one shade at a time.
-    // An agent in a worktree returns to the canvas shade.
-    const shades = layerShades(t);
-    const background = shades[layer % shades.length];
     const activate = () => a.pane ? run("pane.focus", { pane: a.pane }) : run("terminal.peek", { terminal: a.address });
     const data = this.usage[a.address];
     const face = doomFace(a.status, data?.hp, this.faceAnimations[a.address]?.column, removing);
     const row = h_flex().h(38).flex_none().px(collapsed ? 0 : 8).gap(7).items_center()
       .when(collapsed, el => el.justify_center());
-    if (!collapsed) row.child(svg("mods/zro-spaces/drag-handle.svg").size(14).flex_none()
+    if (!collapsed && hasSiblings) row.child(svg("mods/zro-spaces/drag-handle.svg").size(14).flex_none()
       .text_color(t.dim).cursor_grab().tooltip("Drag to reorder agent"));
     row.child(div().w(30).h(34).flex_none().flex().items_center().justify_center()
       .child(image(`mods/zro-spaces/doomguy-faces/${face}.png`).w(28).h(34)));
-    if (!collapsed) row.child(div().flex_1().min_w(0).truncate().text_size(14).text_color(on ? t.foreground : t.muted).child(label));
+    if (!collapsed) row.child(div().flex_1().min_w(0).truncate().text_size(16)
+      .text_color(on ? t.foreground : t.muted).child(label));
     if (!collapsed && status !== "working" && !attention) row.child(div().size(6).flex_none().rounded(3).when(status === "idle", el => el.border(1).border_color(color)).when(status !== "idle", el => el.bg(color)));
     if (collapsed) return this.draggableAgent(div().id(`nested-agent-${a.address}`).relative().overflow_hidden().rounded(4).pt(4).pb(4)
-      .border(on ? 2 : 1).border_color(on ? ACCENT_BORDER : t.border).bg(background)
+      .border(on ? 2 : 1).border_color(on ? ACCENT_BORDER : t.border).bg(SUNKEN_BG)
       .on_size_change((size, cx) => this.measureCard(a.address, size, cx))
       .when(!showGradient, el => el.hover(el => el.border_color(t.input))).on_mouse_down("right", renameMenu)
       .child(this.attentionBackground(a.address, t, showGradient))
       .when(status === "working", el => el.child(this.workingSheen(a.address)))
       .child(row.relative())
-      .child(svg("mods/zro-spaces/drag-handle.svg").size(9).absolute().left(2).top(2)
-        .text_color(t.dim).cursor_grab().tooltip("Drag to reorder agent")), a, group, t, activate);
+      .when(hasSiblings, el => el.child(svg("mods/zro-spaces/drag-handle.svg").size(9).absolute().left(2).top(2)
+        .text_color(t.dim).cursor_grab().tooltip("Drag to reorder agent"))), a, group, t, activate);
     const known = typeof data?.hp === "number" && Number.isFinite(data.hp);
     const used = known ? Math.max(0, Math.min(100, 100 - data.hp)) : 0;
     const old = known && Date.now() / 1000 - data.updatedAt > 300;
     const description = known ? `Context used: ${Math.round(used)}%${old ? " · last reported value" : ""}` : "Context usage unavailable";
-    return this.draggableAgent(v_flex().id(`nested-agent-${a.address}`).relative().overflow_hidden().flex_none().ml(indent).mr(8).mt(4).pt(4)
-      .rounded(5).border(on ? 2 : 1).border_color(on ? ACCENT_BORDER : t.border).bg(background)
+    return this.draggableAgent(v_flex().id(`nested-agent-${a.address}`).relative().overflow_hidden().flex_none().ml(indent).mr(8).mt(8).pt(4)
+      .rounded(5).border(on ? 2 : 1).border_color(on ? ACCENT_BORDER : t.border).bg(SUNKEN_BG)
       .when(!showGradient, el => el.hover(el => el.border_color(t.input)))
       .tooltip(`${name} · ${label} — ${status || "unknown"}`).on_mouse_down("right", renameMenu)
       .child(this.attentionBackground(a.address, t, showGradient))
@@ -1030,7 +1076,7 @@ export default class Spaces extends View {
       .when(status === "working", el => el.child(this.workingSheen(a.address)))
       .child(row.relative())
       .child(v_flex().relative().px(8).pb(6)
-        .child(div().id(`context-${a.address}`).w_full().h(5).rounded(3).bg(SUNKEN_BG).overflow_hidden().tooltip(description)
+        .child(div().id(`context-${a.address}`).w_full().h(5).rounded(3).bg(t.border).overflow_hidden().tooltip(description)
           .when(known, el => el.child(div().h_full().w(`${used}%`).rounded(3).bg(t.accent))))), a, group, t, activate);
   }
 
