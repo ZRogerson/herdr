@@ -42,21 +42,35 @@ card onto another card in its group to reorder them; sub-agents stay with their
 parent. Agent card order is saved locally and also controls next/previous agent
 navigation.
 
-## Worktree notes and agent skill
+## Project notes and agent skill
 
-The **Notes** button opens a right pane with one Markdown note per linked
-worktree. Notes live in the local, Git-ignored `config/data/worktree-notes/`
-directory, outside project checkouts. Herdr creates and deletes a note with
-worktrees managed through its worktree dialog. Agents can use
-`config/mods/zro-notes/notes.py` to find, read, or append to the same note from
-any folder inside that worktree.
+The **Notes** button opens one Markdown note for the selected Herdr project
+folder, whether it is a worktree or contains several repositories. Notes are
+named for the project in the Git-ignored
+`config/mods/zro-notes/projects/` directory. Opening a project note carries
+forward content from matching older worktree notes in `config/data/worktree-notes/`;
+the originals remain as recovery copies. Agents use
+`config/mods/zro-notes/notes.py --project-dir <folder> read` and `path` to
+access the same note. The main agent is responsible for keeping it current,
+including results from subagents and every repository in the project.
 
-The removal dialog supports an optional local archive hook at
-`config/data/worktree-archive.py`. When present, it drafts a reviewable
-project summary and runs the hook again to archive that summary before removal.
-`config/data/` is Git-ignored and the installer does not copy it, so archive
-destinations, model configuration, and note contents stay on this machine.
-Without the hook, worktree removal does not archive a project summary.
+Worktree removal uses the tracked `config/mods/zro-notes/archive.py` to draft
+a reviewable summary and archive completed work. Configure the destination in
+the local, Git-ignored `config/data/zro-notes.json`:
+
+```json
+{ "archive_dir": "/absolute/path/to/archives" }
+```
+
+The close dialog defaults to **Archive completed work**; uncheck it to
+remove the worktree without drafting or archiving completed work. When checked, the
+archive location is added to the retained project note. The **Archive completed work**
+button in the Notes pane archives a phase while the project stays open. It
+writes a summary of changes since the previous phase and a full source snapshot
+to the configured archive, then adds its path to the local note. Without the
+config, worktree removal skips the archive step and the pane action reports the
+missing destination. The project
+note remains after a worktree is removed.
 
 The reusable skill is in `skills/herdr-worktree-notes/`. On each Mac, from this
 repo's root, link it into the local agent skill directories:
@@ -68,9 +82,9 @@ ln -s "$PWD/skills/herdr-worktree-notes" ~/.claude/skills/herdr-worktree-notes
 ```
 
 Codex discovers `~/.agents/skills`; Claude discovers `~/.claude/skills`.
-Agents can invoke `herdr-worktree-notes` when they need to hand off or update
-task context. The Markdown notes themselves stay only on the machine where
-the worktrees live.
+The main agent reads the project note at the start of Herdr project work and
+updates it before finishing, including work done by subagents. The Markdown
+notes stay only on the machine where the projects live.
 
 Check worktree behavior with `node --test tests/zro-worktree.test.cjs`.
 

@@ -1,0 +1,51 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+
+async function load(app) {
+  const source = await fs.readFile(path.join(__dirname, '../config/mods/zro-notes/store.js'), 'utf8');
+  const code = source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
+  const context = vm.createContext({
+    fs, path, appHome: () => app,
+    readTextFile: async file => fs.readFile(file, 'utf8').catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }),
+    writeTextFile: async (file, content, expected) => {
+      assert.equal(expected, null);
+      await fs.writeFile(file, content, { flag: 'wx' });
+    },
+  });
+  vm.runInContext(`${code}\nglobalThis.subject = { createProjectNote, projectNotePath, legacyNotePath };`, context);
+  return context.subject;
+}
+
+test('ordinary project folder gets one named note seeded from child worktrees', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'zro-notes-'));
+  try {
+    const project = path.join(root, 'LG and Core');
+    const lg = path.join(project, 'LG');
+    const core = path.join(project, 'Core');
+    await fs.mkdir(lg, { recursive: true });
+    await fs.mkdir(core);
+    await fs.writeFile(path.join(lg, '.git'), 'gitdir: elsewhere');
+    await fs.writeFile(path.join(core, '.git'), 'gitdir: elsewhere');
+    const notes = await load(root);
+    const legacy = notes.legacyNotePath(lg);
+    await fs.mkdir(path.dirname(legacy), { recursive: true });
+    await fs.writeFile(legacy, 'LG progress\n');
+    const file = await notes.createProjectNote(project);
+    assert.equal(file, path.join(root, 'mods/zro-notes/projects/LG-and-Core.md'));
+    assert.equal(file, notes.projectNotePath(project));
+    const body = await fs.readFile(file, 'utf8');
+    assert.match(body, /## LG\n\nLG progress/);
+    assert.equal(await fs.readFile(legacy, 'utf8'), 'LG progress\n');
+    assert.equal(await notes.createProjectNote(project), file);
+    assert.equal(await fs.readFile(file, 'utf8'), body);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

@@ -67,6 +67,27 @@ test('linked worktree menu offers removal without a space-close action', async (
   assert.equal(calls.length, 0);
 });
 
+test('container menu renames and hides only the sidebar grouping', () => {
+  const id = JSON.stringify([null, '/repo/.git']);
+  const state = {}, calls = [], closed = [];
+  const Menu = load('zro-menu/main.js', {
+    props: () => ({ overlay: 'menu', tab: 'container', target: { id, name: 'Repo' } }),
+    shared: key => state[key], setShared: (key, value) => { state[key] = value; },
+    run: (...args) => calls.push(args), closeOverlay: id => closed.push(id),
+  });
+  const menu = new Menu();
+  menu.nameInput = { focus() {}, value: () => 'Product' };
+  menu.choose(0, { notify() {} });
+  assert.equal(menu.renaming, true);
+  menu.saveContainerName();
+  assert.equal(state['zro.spaces.containers'][id].name, 'Product');
+  menu.choose(1, { notify() {} });
+  assert.equal(state['zro.spaces.hidden'][id], true);
+  assert.equal(state['zro.spaces.containers'][id], undefined);
+  assert.deepEqual(calls, []);
+  assert.equal(closed.length, 2);
+});
+
 test('confirmation queues removal and closes the dialog before Git runs', () => {
   const closed = [], state = {};
   const Worktree = load('zro-worktree/main.js', {
@@ -87,6 +108,30 @@ test('confirmation queues removal and closes the dialog before Git runs', () => 
   assert.deepEqual(closed, ['dialog']);
   assert.equal(state['zro-worktree.remove-jobs'].length, 1);
   assert.equal(state['zro-worktree.remove-jobs'][0].repo.top, '/repo/storybook');
+  assert.equal(state['zro-worktree.remove-jobs'][0].archive, false);
+  assert.equal(state['zro-worktree.remove-jobs'][0].summary, null);
+});
+
+test('unchecked note processing skips summary generation and archive', () => {
+  const closed = [], state = {};
+  const Worktree = load('zro-worktree/main.js', {
+    props: () => ({ overlay: 'dialog', action: 'remove' }), closeOverlay: id => closed.push(id),
+    shared: key => state[key], setShared: (key, value) => { state[key] = value; },
+  });
+  const worktree = new Worktree();
+  worktree.repo = { linked: true, branch: 'storybook', top: '/repo/storybook', main: '/repo', name: 'repo' };
+  worktree.on = null;
+  worktree.archiveEnabled = true;
+  worktree.processNote = false;
+  worktree.summarizing = true;
+  worktree.summaryReady = false;
+  worktree.statusSnapshot = '';
+  worktree.noteSnapshot = 'changed note';
+  worktree.unpushed = [];
+  worktree.dirty = false;
+  worktree.summary = { value: () => 'Draft still running' };
+  worktree.queueRemoval({ notify() {} });
+  assert.deepEqual(closed, ['dialog']);
   assert.equal(state['zro-worktree.remove-jobs'][0].archive, false);
   assert.equal(state['zro-worktree.remove-jobs'][0].summary, null);
 });

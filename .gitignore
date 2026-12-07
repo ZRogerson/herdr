@@ -6,6 +6,7 @@
 /config/mods/**/herdr.d.ts
 /config/**/__pycache__/
 /config/data/
+/config/mods/zro-notes/projects/
 /config/frame/
 /config/layouts/.state/
 /config/*.sock

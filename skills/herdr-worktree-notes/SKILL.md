@@ -1,11 +1,11 @@
 ---
 name: herdr-worktree-notes
-description: Maintain a concise Markdown handoff note for the current Herdr linked worktree when sharing task context across its agents or when asked to update worktree notes.
+description: Read and update the local Markdown note for the current Herdr linked worktree when sharing task context across its agents or when asked to maintain worktree notes.
 ---
 
 # Herdr worktree notes
 
-Each linked worktree has one local note outside its repository. It is a quick handoff for agents in that worktree, not a running log. Do not put it in the project checkout or commit it to the project repo.
+Each linked worktree has one local note outside its repository. Use it for task context that another agent in this worktree should be able to pick up. Do not put the note in the project checkout or commit it to the project repo.
 
 Run the helper from the worktree or pass `--cwd <folder>` before the command:
 
@@ -14,24 +14,46 @@ python3 ~/.config/herdr-app/mods/zro-notes/notes.py read
 python3 ~/.config/herdr-app/mods/zro-notes/notes.py path
 ```
 
-The helper rejects the main checkout and reports the exact path used by Herdr's Notes pane. Read the note before changing it, then edit that file. Aim for roughly 200 words or less; shorten older material when an update would make it longer.
+The helper rejects the main checkout and reports the exact note path used by Herdr's Notes pane. Read the current note before changing it and preserve other agents' entries. Update it when shared task context changes, not after every command.
 
-Use this shape:
+## Note structure
 
-```markdown
-# Project or task
-One or two sentences on the goal and current state.
+Keep the note short enough to read in under a minute. It has exactly three sections, in this order:
 
-## Need to know
-- Three to five facts, constraints, or links needed to resume the work.
+```md
+# <Project name>
+
+<One to three sentences: what this work is and why.>
+
+**Need to know**
+- <Constraint, convention, gotcha, or location a newcomer would otherwise get wrong>
+- <Keep to about 5 bullets; replace stale ones instead of adding>
 
 ## Decisions
-- YYYY-MM-DD — Important choice and its reason or consequence.
+- YYYY-MM-DD: <Decision and the reason, one line.>
 
 ## Open questions / next steps
-- The next concrete action or unresolved question.
+- [ ] <Next step or unresolved question>
 ```
 
-Rewrite the summary and next steps as the work changes. Keep decisions in date order, and add an entry only for a choice that will still matter to the next agent. Do not record commands, routine progress, test output, or a transcript. Replace superseded facts and completed steps instead of accumulating them. Preserve still-relevant decisions from other agents.
+Rules:
 
-Reread after editing. If another agent or the Notes pane changed the file meanwhile, reconcile their changes before writing again; the pane may report a save conflict rather than overwrite them.
+- **Summary and Need to know** describe the current state. Edit them in place when they change; never append a second summary.
+- **Decisions** is a timeline, oldest first, one line each. Record only choices that shape the work or that someone might otherwise reopen (direction chosen, option rejected, scope cut). Leave out progress, command output, file lists, test results, and anything already visible in git or the PR.
+- **Open questions / next steps** is the live to-do list. Check off or delete items when done, so it only holds what is still open.
+- Do not keep a running log or status history. If a line would not help an agent starting cold, leave it out.
+- When an existing note has grown past this shape, condense it into the structure above rather than appending to it.
+
+## Updating
+
+Because the summary, need-to-know list, and next steps change in place, prefer editing the file directly: run `path`, edit that file, then reread it.
+
+`append` adds to the end of the file, which is the wrong place for Decisions entries once the note has an Open questions section. Use it only when the note is empty and you are writing the initial structure:
+
+```sh
+python3 ~/.config/herdr-app/mods/zro-notes/notes.py append <<'NOTE'
+<Markdown to add>
+NOTE
+```
+
+If the Notes pane has an unsaved edit, its optimistic save may report a conflict rather than overwrite an agent's update; reconcile the two versions before continuing.

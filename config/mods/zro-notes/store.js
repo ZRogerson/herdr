@@ -1,27 +1,51 @@
 import * as fs from "fs/promises";
+import * as path from "path";
 import { appHome, readTextFile, writeTextFile } from "herdr";
 
-const directory = () => `${appHome()}/data/worktree-notes`;
+export const projectsDirectory = () => `${appHome()}/mods/zro-notes/projects`;
 
-export function notePath(worktree) {
-  const path = worktree.replace(/\\/g, "/").replace(/\/+$/, "").normalize("NFC");
+export function projectName(folder) {
+  return path.basename(folder.replace(/\\/g, "/").replace(/\/+$/, ""));
+}
+
+export function projectNotePath(folder) {
+  const name = projectName(folder).normalize("NFC")
+    .replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
+  if (!name || name === "." || name === "..") throw new Error("The project folder needs a name.");
+  return `${projectsDirectory()}/${name}.md`;
+}
+
+// Old notes were stored by worktree path. Read them once when creating the
+// project note; leave the originals in place as a recovery copy.
+export function legacyNotePath(worktree) {
+  const normalized = worktree.replace(/\\/g, "/").replace(/\/+$/, "").normalize("NFC");
   let hash = 0xcbf29ce484222325n;
-  for (const char of path) {
+  for (const char of normalized)
     hash = BigInt.asIntN(64, (hash ^ BigInt(char.codePointAt(0))) * 0x100000001b3n);
+  const name = normalized.split("/").pop().replace(/[^\p{L}\p{N}._-]/gu, "-").slice(0, 64) || "worktree";
+  return `${appHome()}/data/worktree-notes/${name}-${hash.toString(16).padStart(16, "0")}.md`;
+}
+
+export async function createProjectNote(folder) {
+  const file = projectNotePath(folder);
+  await fs.mkdir(projectsDirectory(), { recursive: true });
+  if (await readTextFile(file) !== null) return file;
+  const previous = [];
+  const direct = (await readTextFile(legacyNotePath(folder)))?.trim();
+  if (direct) previous.push(direct);
+  let children = [];
+  try { children = await fs.readdir(folder, { withFileTypes: true }); } catch {}
+  for (const child of children) {
+    if (!child.isDirectory()) continue;
+    const root = path.join(folder, child.name);
+    try { if (!(await fs.stat(path.join(root, ".git"))).isFile()) continue; } catch { continue; }
+    const old = ((await readTextFile(projectNotePath(root))) || (await readTextFile(legacyNotePath(root))))?.trim();
+    if (old) previous.push(`## ${child.name}\n\n${old}`);
   }
-  const name = path.split("/").pop().replace(/[^\p{L}\p{N}._-]/gu, "-").slice(0, 64) || "worktree";
-  return `${directory()}/${name}-${hash.toString(16).padStart(16, "0")}.md`;
-}
-
-export async function createNote(worktree) {
-  const path = notePath(worktree);
-  await fs.mkdir(directory(), { recursive: true });
-  if (await readTextFile(path) !== null) return;
-  try { await writeTextFile(path, "", null); }
-  catch (error) { if (await readTextFile(path) === null) throw error; }
-}
-
-export async function deleteNote(worktree) {
-  try { await fs.unlink(notePath(worktree)); }
-  catch (error) { if (error?.code !== "ENOENT") throw error; }
+  const content = previous.length
+    ? `# ${projectName(folder)}\n\n${previous.join("\n\n")}\n`
+    : `# ${projectName(folder)}\n\n## Current state\n\n## Completed\n\n## Next steps\n`;
+  try { await writeTextFile(file, content, null); }
+  catch (error) { if (await readTextFile(file) === null) throw error; }
+  return file;
 }

@@ -50,7 +50,7 @@ test('removal without a local archive hook closes the space and never archives n
   assert.equal(work.events[0][0], 'space.close');
   assert.equal(work.events[0][1].id, 'storybook-space');
   assert.equal(work.archives.length, 0);
-  assert.equal(work.unlinks.length, 1);
+  assert.equal(work.unlinks.length, 0);
   assert.deepEqual(work.commands.filter(args => ['worktree', 'branch', 'push'].includes(args[0])).map(args => args[0]), ['worktree', 'worktree', 'branch']);
   assert.equal(work.commands.some(args => args[0] === 'push' || args.includes('--delete')), false);
 });
@@ -59,9 +59,10 @@ test('a configured local archive hook receives the reviewed summary', async () =
   const work = removal(false, true);
   await work.removeWorktree(work.job);
   assert.equal(work.archives.length, 1);
-  assert.equal(work.archives[0][0], '/app/data/worktree-archive.py');
+  assert.equal(work.archives[0][0], '/app/mods/zro-notes/archive.py');
   assert.equal(work.archives[0][1], 'archive');
   assert.equal(JSON.parse(work.archives[0][2]).summary, 'Completed Storybook work.');
+  assert.match(JSON.parse(work.archives[0][2]).note_path, /projects\/storybook\.md$/);
 });
 
 test('failed Git removal keeps the space and local branch', async () => {
@@ -69,4 +70,11 @@ test('failed Git removal keeps the space and local branch', async () => {
   await assert.rejects(work.removeWorktree(work.job), /worktree is locked/);
   assert.equal(work.events.length, 0);
   assert.equal(work.commands.some(args => args[0] === 'branch' && args[1] === '-D'), false);
+});
+
+test('removal without processing ignores a changed note', async () => {
+  const work = removal();
+  work.job.noteSnapshot = 'previous content';
+  await work.removeWorktree(work.job);
+  assert.equal(work.archives.length, 0);
 });
