@@ -80,33 +80,54 @@
           "type": "row",
           "children": [
             {
-              "id": "main",
-              "type": "block",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "header": {
-                    "content": {
-                      "mod": "better-changes"
-                    },
-                    "reveal": "always",
-                    "height": 30,
-                    "position": "top"
+              "id": "main-stack",
+              "type": "column",
+              "resizable": false,
+              "gap": 8,
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "size": {
+                    "weight": 2
                   },
-                  "background": "background",
-                  "border": {
-                    "width": 1,
-                    "color": "border"
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "better-changes"
+                        },
+                        "reveal": "always",
+                        "height": 30,
+                        "position": "top"
+                      },
+                      "background": "background",
+                      "border": {
+                        "width": 1,
+                        "color": "border"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "accent"
+                      },
+                      "radius": 4,
+                      "gap": 8,
+                      "lone": true
+                    }
+                  }
+                },
+                {
+                  "id": "blank",
+                  "type": "block",
+                  "size": {
+                    "weight": 1
                   },
-                  "focus": {
-                    "width": 1,
-                    "color": "accent"
-                  },
-                  "radius": 4,
-                  "gap": 8,
-                  "lone": true
+                  "content": {
+                    "mod": "zro-blank"
+                  }
                 }
-              }
+              ]
             },
             {
               "id": "panel",
