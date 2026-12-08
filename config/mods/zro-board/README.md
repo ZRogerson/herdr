@@ -36,11 +36,12 @@ The existing worktree dialog uses `settings.json`'s `worktrees.directory` on
 the selected repository's machine. It currently requires a local `master`
 branch for new branches.
 
-Closing a Done card uses the existing worktree removal dialog. It requires
-`archive_dir` in the ignored file `~/.config/herdr-app/data/zro-notes.json`;
-the configured directory must exist. The dialog requires a completed work
-summary and writes a Markdown archive there before removing the worktree.
-It does not run `git push` on the archive directory.
+Closing a project from the board or Spaces uses the same review dialog. Archive
+uses `archive_dir` in the ignored file `~/.config/herdr-app/data/zro-notes.json`;
+the configured directory must exist. Herdr prepares an AI summary from the
+project note, lets the user review it, then writes the summary and source note
+to the archive before removing the worktree. It does not run `git push` on the
+archive directory.
 
 ## Board actions
 
@@ -58,11 +59,12 @@ Failed checks, requested changes, merge conflicts, and closed unmerged PRs are
 marked for attention. `Close` on a Done card starts the archive and worktree
 removal flow.
 
-The × on every card opens a confirmation dialog with Archive and Discard
-choices. A note-only card can be archived to the configured archive directory;
-its project note moves to `projects/.trash/` for recovery after either choice.
-A card with a checkout continues to the worktree removal dialog, with completed
-work archiving enabled or disabled according to the choice.
+The × on a card with a worktree opens the shared close dialog directly. It lists
+the worktree, local branch, matching spaces, project note, and board card. The
+user chooses Archive or Discard, then Cancel or Confirm. After the worktree and
+local branch are removed, a worktree-specific project note moves to
+`projects/.trash/` for recovery. A shared project note is kept. A note-only card
+uses a similar review dialog and can archive its note before removal.
 
 The card editor saves title, branch, repository, and notes after changes. It
 shows Saved or an error; Done flushes pending changes and closes the editor.

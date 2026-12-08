@@ -210,7 +210,7 @@ export default class Worktree extends View {
     this.summaryReady = false;
     this.summaryEdited = false;
     this.archiveEnabled = false;
-    this.processNote = !props()?.skipArchive;
+    this.processNote = true;
     this.summarizing = false;
     cx.spawn(async (cx) => {
       try {
@@ -235,12 +235,21 @@ export default class Worktree extends View {
           this.statusSnapshot = status.out;
           this.unpushed = (await submodules(repo.top, this.on)).unpushed;
           if (repo.linked) {
+            this.removalCheckouts = await checkouts(repo, this.on);
             await createNote(repo.top);
             const target = await resolveWorktreeNote(repo.top);
             this.noteFile = target.file;
+            this.noteShared = target.file !== notePath(repo.top);
             const note = (await readTextFile(target.file))?.trim() ?? "";
             this.noteSnapshot = note;
-            this.archiveEnabled = (await readTextFile(archiveConfig())) !== null;
+            const archiveSettings = await readTextFile(archiveConfig());
+            const archiveOptions = archiveSettings ? JSON.parse(archiveSettings) : {};
+            this.archiveDirectory = archiveOptions.archive_dir || archiveOptions.obsidian_projects_dir || "";
+            this.archiveEnabled = Boolean(this.archiveDirectory);
+            const cardsText = await readTextFile(`${appHome()}/mods/zro-board/data/cards.json`);
+            const cards = cardsText ? JSON.parse(cardsText) : [];
+            this.boardCardId = props()?.cardId || (Array.isArray(cards) ? cards.find(card =>
+              card.checkout === repo.top && (card.machine ?? null) === (this.on ?? null))?.id : null);
             this.repo = repo;
             cx.notify();
             if (this.archiveEnabled && this.processNote) {
@@ -331,17 +340,12 @@ export default class Worktree extends View {
 
   queueRemoval(cx) {
     if (!this.repo?.linked) return;
-    if (props()?.requireArchive && !this.archiveEnabled) {
-      this.error = `Set archive_dir in ${archiveConfig()} before closing this board card.`;
+    if (this.processNote && !this.archiveEnabled) {
+      this.error = `Set archive_dir in ${archiveConfig()} or choose Discard.`;
       cx.notify();
       return;
     }
-    const processNote = this.archiveEnabled && this.processNote !== false;
-    if (props()?.requireArchive && !processNote) {
-      this.error = "Board cards require a completed work archive.";
-      cx.notify();
-      return;
-    }
+    const processNote = this.processNote;
     if (processNote && this.summarizing) {
       this.error = "Wait for the completed work summary to finish before removing this project.";
       cx.notify();
@@ -365,9 +369,9 @@ export default class Worktree extends View {
     setShared("zro-worktree.remove-jobs", [...jobs, {
       id: `${Date.now()}-${Math.random()}`,
       repo: { main: this.repo.main, top: this.repo.top, name: this.repo.name, branch: this.repo.branch },
-      on: this.on ?? null, archive: processNote, summary, boardCardId: props()?.cardId ?? null,
+      on: this.on ?? null, archive: processNote, summary, boardCardId: this.boardCardId ?? null,
       statusSnapshot: this.statusSnapshot, noteSnapshot: this.noteSnapshot,
-      noteFile: this.noteFile,
+      noteFile: this.noteFile, noteShared: this.noteShared,
       unpushed: [...this.unpushed], dirty: this.dirty,
     }]);
     this.close();
@@ -519,73 +523,66 @@ export default class Worktree extends View {
           .on_click((_e, cx) => this.submit(cx)).child("Open or create")));
   }
 
+  renderRemove(t, cx) {
+    const r = this.repo;
+    const affected = r?.linked ? spaces().filter(space => {
+      if ((space.machine ?? null) !== (this.on ?? null)) return false;
+      const at = place(space)?.replace(/\\/g, "/");
+      return at && (at === r.top || at.startsWith(`${r.top}/`))
+        && !this.removalCheckouts?.some(checkout => checkout.path !== r.top
+          && checkout.path.length > r.top.length && (at === checkout.path || at.startsWith(`${checkout.path}/`)));
+    }) : [];
+    const item = (name, value) => h_flex().gap(10).py(3)
+      .child(div().w(92).flex_none().text_color(t.muted).child(name))
+      .child(div().flex_1().min_w(0).text_color(t.foreground).child(value));
+    const choice = (id, name, detail, selected) => v_flex().id(id).flex_1().min_w(0).p(10).gap(3)
+      .rounded(7).border(1).border_color(selected ? t.accent : t.border)
+      .bg(selected ? t.selected : t.surface).cursor_pointer().hover(el => el.bg(t.hover))
+      .on_click((_event, clickCx) => { this.processNote = id === "worktree-archive"; this.error = ""; clickCx.notify(); })
+      .child(div().font_semibold().text_color(t.foreground).child(name))
+      .child(div().text_size(11).text_color(t.muted).child(detail));
+    return v_flex().id("worktree").track_focus(this.handle)
+      .on_key_down((event, keyCx) => this.key(event, keyCx))
+      .size_full().p(16).gap(12).bg(t.popover).text_size(13)
+      .child(div().font_semibold().text_size(17).text_color(t.foreground)
+        .child(`Close project${r?.top ? ` · ${r.top.split("/").pop()}` : ""}`))
+      .when(r === undefined, el => el.child(div().text_color(t.muted).child("Checking the project…")))
+      .when(r === null, el => el.child(div().text_color(t.blocked).child("This folder is not a Git repository.")))
+      .when(r && !r.linked, el => el.child(div().text_color(t.blocked).child("The main checkout cannot be removed as a worktree.")))
+      .when(r?.linked, el => el.child(v_flex().p(10).gap(2).rounded(7).bg(t.surface).border(1).border_color(t.border)
+        .child(div().text_size(11).font_semibold().text_color(t.muted).child("CLOSE PLAN"))
+        .child(item("Worktree", r.top))
+        .child(item("Branch", r.branch ? `${r.branch} · local only` : "Detached HEAD"))
+        .child(item("Spaces", affected.length
+          ? `${affected.map(space => space.name).join(", ")} · ${affected.length} space${affected.length === 1 ? "" : "s"} and their terminals`
+          : "No matching spaces"))
+        .child(item("Project note", this.noteShared ? `${this.noteFile} · shared, kept` : this.noteFile || "Checking…"))
+        .when(Boolean(this.boardCardId), row => row.child(item("Board card", "Removed")))))
+      .when(r?.linked, el => el.child(h_flex().gap(8)
+        .child(choice("worktree-archive", "Archive", "AI summary and source note → configured archive", this.processNote))
+        .child(choice("worktree-discard", "Discard", this.noteShared
+          ? "Skip archive; keep shared project note" : "Skip archive; move note to local trash", !this.processNote))))
+      .when(r?.linked && this.processNote, el => el.child(div().text_size(11).text_color(t.muted)
+        .child(this.archiveDirectory ? `Archive location: ${this.archiveDirectory}` : `Archive location not configured · ${archiveConfig()}`)))
+      .when(r?.linked && this.dirty, el => el.child(div().text_color(t.blocked).child("Uncommitted worktree changes will be lost.")))
+      .when(r?.linked && this.unpushed.length > 0, el => el.child(div().text_color(t.blocked)
+        .child(`Submodule commits without a remote: ${this.unpushed.join(", ")}`)))
+      .when(r?.linked && this.processNote, el => el.child(v_flex().flex_1().min_h(0).gap(5)
+        .child(div().text_size(11).font_semibold().text_color(t.foreground).child("AI archive draft · review or edit"))
+        .when(this.summarizing, row => row.child(div().text_size(11).text_color(t.muted).child("Preparing summary…")))
+        .child(Textarea.new(this.summary).size_full())))
+      .when(Boolean(this.error), el => el.child(div().p(9).rounded(6).bg(t.background).text_color(t.blocked).child(this.error)))
+      .child(div().flex_1())
+      .child(h_flex().justify_end().gap(8)
+        .child(div().id("worktree-cancel").px(12).py(7).rounded(6).bg(t.raised)
+          .text_color(t.foreground).cursor_pointer().on_click(() => this.close()).child("Cancel"))
+        .when(r?.linked, el => el.child(div().id("worktree-remove").px(12).py(7).rounded(6)
+          .bg(t.blocked).text_color(t.foreground).font_semibold().cursor_pointer()
+          .on_click((_event, clickCx) => this.go(clickCx)).child("Confirm close"))));
+  }
+
   render(cx) {
     const t = theme();
-    if (this.opening) return this.renderOpen(t, cx);
-    const remove = props()?.action === "remove";
-    const s = this.space();
-    const r = this.repo;
-    const title = remove ? `Remove project ${s?.name || r?.top?.split("/").pop() || ""}?` : `New project${r ? ` in ${r.name}` : ""}`;
-    const detail =
-      r === undefined
-        ? "…"
-        : r === null
-          ? `${this.folder ? tilde(this.folder, this.userHome) : "This folder"} is not in a git repository.`
-          : remove
-            ? !r.linked
-              ? "This is the repository's main checkout, not a worktree."
-              : `After confirmation, removes ${tilde(r.top, this.userHome)} in the background, then closes the space. The project note remains. ${r.branch ? `Also deletes local branch ${r.branch}, including if unmerged.` : "Detached HEAD: no branch to delete."} The remote branch is kept.`
-            : `A new project space with a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. New branches always start from master.`;
-    const blocked = !r || (remove && !r.linked);
-    return v_flex()
-      .id("worktree")
-      .track_focus(this.handle)
-      .on_key_down((e, cx) => this.key(e, cx))
-      .size_full()
-      .p(16)
-      .gap(10)
-      .bg(t.popover)
-      .text_size(13)
-      .child(div().font_semibold().text_color(t.foreground).child(title))
-      .child(div().text_color(t.muted).child(detail))
-      .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
-      .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`)))
-      .when(remove && r?.linked && this.archiveEnabled && !props()?.requireArchive && !props()?.skipArchive, (el) => el.child(h_flex().gap(8).items_center().cursor_pointer()
-        .id("worktree-process-note")
-        .on_click((_event, cx) => { this.processNote = !this.processNote; this.error = ""; cx.notify(); })
-        .child(div().text_color(t.foreground).child(this.processNote ? "☑" : "☐"))
-        .child(div().text_color(t.foreground).child("Archive completed work"))))
-      .when(remove && r?.linked && this.archiveEnabled && this.processNote, (el) => el.child(v_flex().flex_1().min_h(0).gap(5)
-        .child(div().text_size(11).text_color(t.muted).child("Completed work summary → archive"))
-        .when(this.summarizing, el => el.child(div().text_size(11).text_color(t.muted).child("Preparing completed work summary…")))
-        .child(Textarea.new(this.summary).size_full())))
-      .when(!remove && !blocked, (el) =>
-        el.child(
-          Input.new(this.input)
-            .h(32)
-            .px(10)
-            .items_center()
-            .rounded(6)
-            .border(1)
-            .border_color(this.inputFocused ? t.accent : t.input)
-            .bg(t.background)
-            .text_color(t.foreground),
-        ),
-      )
-      .when(Boolean(this.error), (el) => el.child(div().p(10).rounded(6).bg(t.background).text_color(t.blocked)
-        .child(remove ? `Removal stopped: ${this.error}` : this.error)))
-      .child(div().flex_1())
-      .child(
-        h_flex()
-          .justify_end()
-          .text_size(11)
-          .text_color(t.dim)
-          .gap(6)
-          .when(this.busy || (this.processNote && this.summarizing), (el) => el.child(div().frames(["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"], 90)))
-          .child(this.busy ? "working…" : this.processNote && this.summarizing ? "summarizing notes…" : blocked ? "esc close" : remove && this.archiveEnabled && this.processNote ? "review summary · esc cancel" : remove ? "esc cancel" : "↵ create · esc cancel")
-          .when(remove && !blocked, el => el.child(div().id("worktree-remove").px(10).py(6).rounded(5)
-            .bg(t.raised).text_color(t.blocked).cursor_pointer()
-            .on_click((_e, cx) => this.go(cx)).child("Remove project"))),
-      );
+    return this.opening ? this.renderOpen(t, cx) : this.renderRemove(t, cx);
   }
 }

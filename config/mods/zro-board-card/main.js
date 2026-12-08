@@ -11,6 +11,7 @@ export default class ProjectIdea extends View {
     this.deleteCard = props()?.deleteCard ?? null;
     if (this.deleteCard) {
       this.deleting = false;
+      this.deleteArchive = true;
       this.error = "";
       return;
     }
@@ -136,14 +137,15 @@ export default class ProjectIdea extends View {
     if (this.revision > 0) await this.persist();
   }
 
-  confirmDelete(archive, cx) {
+  confirmDelete(cx) {
     if (this.deleting) return;
     const card = this.deleteCard;
+    const archive = this.deleteArchive;
     if (card.checkout) {
       closeOverlay(props().overlay);
       openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 600,
         props: { folder: card.checkout, machine: card.machine, action: "remove",
-          cardId: card.id, requireArchive: archive, skipArchive: !archive } });
+          cardId: card.id } });
       return;
     }
     this.deleting = true;
@@ -183,18 +185,25 @@ export default class ProjectIdea extends View {
     const button = (id, label, color, click) => div().id(id).px(12).py(7).rounded(6)
       .bg(color).text_color(t.foreground).font_semibold().cursor_pointer()
       .hover(el => el.opacity(0.8)).on_click(click).child(label);
+    const choice = (id, label, detail, selected, archive) => v_flex().id(id).flex_1().p(10).gap(3)
+      .rounded(7).bg(selected ? t.selected : t.surface).border(1).border_color(selected ? t.accent : t.border)
+      .cursor_pointer().on_click((_event, clickCx) => { this.deleteArchive = archive; clickCx.notify(); })
+      .child(div().font_semibold().text_color(t.foreground).child(label))
+      .child(div().text_size(10).text_color(t.muted).child(detail));
     return v_flex().id("confirm-idea-delete").size_full().p(18).gap(12).bg(t.popover).text_size(12)
-      .child(div().text_size(16).font_semibold().text_color(t.foreground).child("Delete project?"))
-      .child(div().flex_1().text_color(t.muted).child(card.checkout
-        ? `“${card.title}” has a worktree. Archive its completed work or discard it before removal.`
-        : `Archive “${card.title}” and its notes, or discard it. Discarded notes remain in local trash for recovery.`))
+      .child(div().text_size(16).font_semibold().text_color(t.foreground).child(`Close project · ${card.title}`))
+      .child(div().text_color(t.muted).child(card.checkout
+        ? `Will remove worktree ${card.checkout}, its local branch, matching spaces, and this card.`
+        : `Will remove this card and move its project note to local trash.`))
+      .child(h_flex().gap(8)
+        .child(choice("delete-archive", "Archive", "Save project note to the configured archive", this.deleteArchive, true))
+        .child(choice("delete-discard", "Discard", "Skip archive", !this.deleteArchive, false)))
+      .child(div().flex_1())
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)))
       .child(h_flex().justify_end().gap(8)
         .child(button("delete-cancel", "Cancel", t.raised, () => closeOverlay(props().overlay)))
-        .child(button("delete-discard", "Discard and delete", t.blocked,
-          (_event, clickCx) => this.confirmDelete(false, clickCx)))
-        .child(button("delete-archive", "Archive and delete", t.raised,
-          (_event, clickCx) => this.confirmDelete(true, clickCx))));
+        .child(button("delete-confirm", "Confirm close", t.blocked,
+          (_event, clickCx) => this.confirmDelete(clickCx))));
   }
 
   render(cx) {

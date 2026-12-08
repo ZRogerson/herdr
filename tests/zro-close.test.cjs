@@ -110,6 +110,7 @@ test('confirmation queues removal and closes the dialog before Git runs', () => 
   worktree.repo = { linked: true, branch: 'storybook', top: '/repo/storybook', main: '/repo', name: 'repo' };
   worktree.on = null;
   worktree.archiveEnabled = false;
+  worktree.processNote = false;
   worktree.summaryReady = true;
   worktree.statusSnapshot = '';
   worktree.noteSnapshot = '';

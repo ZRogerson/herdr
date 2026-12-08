@@ -1,6 +1,7 @@
 // Runs confirmed worktree removals from the layout-owned Spaces mod, so closing
 // the confirmation dialog does not cancel the Git operation.
 import { appHome, exec, panes, readTextFile, run, spaces } from "herdr";
+import * as fs from "fs/promises";
 
 const archiveHook = () => `${appHome()}/mods/zro-notes/archive.py`;
 const git = async (cwd, args, on, timeout) => {
@@ -61,12 +62,13 @@ export async function removeWorktree(job) {
   const { mods, unpushed: nowUnpushed } = await submodules(repo.top, on);
   if (status !== statusSnapshot || nowUnpushed.some(name => !unpushed.includes(name)))
     throw new Error("The worktree changed since review. Review its changes and try again.");
-  if (archive && ((await readTextFile(noteFile))?.trim() ?? "") !== noteSnapshot)
+  if (((await readTextFile(noteFile))?.trim() ?? "") !== noteSnapshot)
     throw new Error("The Herdr note changed since review. Review it and try again.");
   if (archive) {
     if (!summary?.trim() || summary.includes("Describe what this worktree accomplished."))
       throw new Error("Add a completed work summary before removing this worktree.");
-    const result = await exec("python3", [archiveHook(), "archive", JSON.stringify({ repo, summary, note_path: noteFile })], { timeout: 30000 });
+    const result = await exec("python3", [archiveHook(), "archive", JSON.stringify({ repo, summary,
+      note_path: noteFile, note_snapshot: noteSnapshot, retain_note: Boolean(job.noteShared) })], { timeout: 30000 });
     if (result.code !== 0) throw new Error((result.stderr || result.stdout).trim() || "Could not archive completed work.");
   }
   const checkoutList = await required(repo.main, ["worktree", "list", "--porcelain", "-z"], on);
@@ -78,6 +80,11 @@ export async function removeWorktree(job) {
     if (currentBranch) {
       const deleted = await git(repo.main, ["branch", "-D", "--", currentBranch], on);
       if (!deleted.ok) throw new Error(`Worktree removed, but local branch ${currentBranch} could not be deleted: ${deleted.err || "git branch failed"}`);
+    }
+    if (!job.noteShared && await readTextFile(noteFile) !== null) {
+      const trash = `${appHome()}/mods/zro-notes/projects/.trash`;
+      await fs.mkdir(trash, { recursive: true });
+      await fs.rename(noteFile, `${trash}/${noteFile.split("/").pop().replace(/\.md$/, "")}-${Date.now()}.md`);
     }
   } catch (error) {
     error.removed = true;

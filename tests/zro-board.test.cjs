@@ -24,17 +24,20 @@ function boardCard(globals) {
   return new context.Subject();
 }
 
-test('delete choice carries archive or discard through worktree removal', () => {
+test('board and card editor use the shared worktree close dialog', () => {
   const opened = [];
   const card = boardCard({ props: () => ({ overlay: 'delete' }), closeOverlay() {},
     openOverlay: overlay => opened.push(overlay) });
   card.deleteCard = { id: 'card', checkout: '/repo/worktree', machine: null };
-  card.confirmDelete(true, {});
-  card.confirmDelete(false, {});
-  assert.equal(opened[0].props.requireArchive, true);
-  assert.equal(opened[0].props.skipArchive, false);
-  assert.equal(opened[1].props.requireArchive, false);
-  assert.equal(opened[1].props.skipArchive, true);
+  card.confirmDelete({});
+  const panel = board({ openOverlay: overlay => opened.push(overlay) });
+  panel.closeCard(card.deleteCard);
+  assert.equal(opened[0].mod, 'zro-worktree');
+  assert.equal(opened[1].mod, 'zro-worktree');
+  assert.equal(opened[0].props.action, 'remove');
+  assert.equal(opened[1].props.action, 'remove');
+  assert.equal(opened[0].props.cardId, 'card');
+  assert.equal(opened[1].props.cardId, 'card');
 });
 
 test('archive-card preserves a note in the configured archive directory', () => {
@@ -51,6 +54,27 @@ test('archive-card preserves a note in the configured archive directory', () => 
     const saved = fs.readFileSync(result.stdout.trim(), 'utf8');
     assert.match(saved, /# Project/);
     assert.match(saved, /Useful notes\./);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('worktree archive includes the original project note', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zro-worktree-archive-'));
+  try {
+    const archive = path.join(root, 'archive');
+    const note = path.join(root, 'project.md');
+    fs.mkdirSync(path.join(root, 'data'));
+    fs.mkdirSync(archive);
+    fs.writeFileSync(path.join(root, 'data/zro-notes.json'), JSON.stringify({ archive_dir: archive }));
+    fs.writeFileSync(note, '# Project\n\nOriginal decisions.\n');
+    const result = spawnSync('python3', [path.join(__dirname, '../config/mods/zro-notes/archive.py'),
+      'archive', JSON.stringify({ repo: { name: 'project', branch: 'feature' },
+        summary: '## Summary\n\nCompleted work.', note_path: note, retain_note: false })],
+    { encoding: 'utf8', env: { ...process.env, HERDR_APP_HOME: root } });
+    assert.equal(result.status, 0, result.stderr);
+    const saved = fs.readFileSync(result.stdout.trim(), 'utf8');
+    assert.match(saved, /Completed work\./);
+    assert.match(saved, /## Source note\n\n# Project\n\nOriginal decisions\./);
+    assert.equal(fs.readFileSync(note, 'utf8'), '# Project\n\nOriginal decisions.\n');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -86,6 +110,17 @@ test('drag targets account for horizontal scroll and UI zoom', () => {
   };
   panel.dragMove(event, { notify() {} });
   assert.equal(panel.drag.target, 'in_progress');
+});
+
+test('closing from Spaces removes the matching board card', async () => {
+  let stored = [{ id: 'card', checkout: '/repo/worktree', machine: null },
+    { id: 'other', checkout: '/repo/other', machine: null }];
+  const panel = board({ changeCards: async update => { stored = update(stored); return stored; } });
+  const pending = [];
+  const cx = { spawn: task => pending.push(task(cx)), notify() {} };
+  panel.removeCheckoutCard({ top: '/repo/worktree', on: null, boardCardId: null }, cx);
+  await Promise.all(pending);
+  assert.deepEqual(stored.map(card => card.id), ['other']);
 });
 
 test('unchanged PR polls do not rewrite tracked cards', async () => {

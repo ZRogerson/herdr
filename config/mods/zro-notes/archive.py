@@ -115,8 +115,12 @@ def archive(details: dict) -> str:
     summary = details["summary"].strip()
     if not summary or FORBIDDEN.search(summary):
         raise ValueError("The archive summary is empty or contains next steps.")
-    archived = write_archive(repo["name"], repo.get("branch") or "detached", summary)
-    if details.get("note_path"):
+    source = Path(details["note_path"]).read_text(encoding="utf-8") if details.get("note_path") else ""
+    if "note_snapshot" in details and source.strip() != details["note_snapshot"]:
+        raise ValueError("The project note changed while archiving; review it again.")
+    body = summary + (f"\n\n## Source note\n\n{source.rstrip()}\n" if source.strip() else "\n")
+    archived = write_archive(repo["name"], repo.get("branch") or "detached", body)
+    if details.get("note_path") and details.get("retain_note"):
         record_archive_location(Path(details["note_path"]), archived, "worktree")
     return str(archived)
 

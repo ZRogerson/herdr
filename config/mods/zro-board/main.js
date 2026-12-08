@@ -135,7 +135,7 @@ export default class ProjectBoard extends View {
     const removed = shared("zro-worktree.removed");
     if (removed?.at && removed.at !== this.removedAt) {
       this.removedAt = removed.at;
-      if (removed.boardCardId) this.removeCard(removed.boardCardId, cx);
+      this.removeCheckoutCard(removed, cx);
     }
     this.pollPrs(cx);
   }
@@ -154,6 +154,18 @@ export default class ProjectBoard extends View {
     cx.spawn(async cx => {
       try {
         this.cards = await changeCards(cards => cards.filter(card => card.id !== id));
+        this.message = "";
+      } catch (error) { this.message = errorText(error); }
+      cx.notify();
+    });
+  }
+
+  removeCheckoutCard(removed, cx) {
+    cx.spawn(async cx => {
+      try {
+        this.cards = await changeCards(cards => cards.filter(card =>
+          card.id !== removed.boardCardId && !((card.machine ?? null) === (removed.on ?? null)
+            && normalized(card.checkout) === normalized(removed.top))));
         this.message = "";
       } catch (error) { this.message = errorText(error); }
       cx.notify();
@@ -285,7 +297,7 @@ export default class ProjectBoard extends View {
     if (!card.checkout) return;
     openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 600,
       props: { folder: card.checkout, machine: card.machine, action: "remove",
-        cardId: card.id, requireArchive: true } });
+        cardId: card.id } });
   }
 
   beginDrag(card, event, cx) {
@@ -381,7 +393,8 @@ export default class ProjectBoard extends View {
           .hover(el => el.bg(t.raised).text_color(t.blocked))
           .on_click((_event, clickCx) => {
             clickCx.stop_propagation();
-            openOverlay({ mod: "zro-board-card", kind: "dialog", width: 440, height: 205,
+            if (card.checkout) this.closeCard(card);
+            else openOverlay({ mod: "zro-board-card", kind: "dialog", width: 620, height: 320,
               props: { deleteCard: card } });
           }).child("×")))
       .child(h_flex().items_center().gap(6)
