@@ -14,6 +14,23 @@ function load(file, globals) {
   return context.Subject;
 }
 
+test('worktree note takes precedence over an empty parent project template', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../config/mods/zro-worktree/main.js'), 'utf8')
+    .replace(/^import .*;\n/gm, '').replace(/export default class (\w+)/, 'class $1').replace(/^export /gm, '');
+  const files = new Map([
+    ['/app/mods/zro-notes/projects/fabric-studio.md', '# fabric-studio\n\n## Current state\n\n## Completed\n\n## Next steps\n'],
+    ['/app/mods/zro-notes/projects/zr-pr-flow.md', '# zr-pr-flow\n\nCompleted handoff test.\n'],
+  ]);
+  const context = vm.createContext({ View: class {}, appHome: () => '/app', readTextFile: async file => files.get(file) ?? null });
+  vm.runInContext(`${source}\nglobalThis.resolve = resolveWorktreeNote;`, context);
+  const worktree = '/worktrees/fabric-studio/zr-pr-flow';
+  assert.equal((await context.resolve(worktree)).file, '/app/mods/zro-notes/projects/zr-pr-flow.md');
+  files.delete('/app/mods/zro-notes/projects/zr-pr-flow.md');
+  assert.equal((await context.resolve(worktree)).file, '/app/mods/zro-notes/projects/zr-pr-flow.md');
+  files.set('/app/mods/zro-notes/projects/fabric-studio.md', '# fabric-studio\n\nCompleted shared work.\n');
+  assert.equal((await context.resolve(worktree)).file, '/app/mods/zro-notes/projects/fabric-studio.md');
+});
+
 test('closing the final tab reviews a linked worktree, while other tabs close directly', async () => {
   const calls = [], overlays = [], pending = [];
   const space = { id: 'space', name: 'Storybook', folder: '/repo/storybook', machine: null,

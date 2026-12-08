@@ -27,9 +27,13 @@ function legacyNotePath(worktree) {
   return `${appHome()}/data/worktree-notes/${name}-${hash.toString(16).padStart(16, "0")}.md`;
 }
 async function resolveWorktreeNote(worktree) {
+  const worktreeFile = notePath(worktree);
+  if ((await readTextFile(worktreeFile)) !== null) return { file: worktreeFile };
   const project = worktree.replace(/\\/g, "/").replace(/\/[^/]+$/, "");
   const parentFile = notePath(project);
-  return { file: (await readTextFile(parentFile)) !== null ? parentFile : notePath(worktree) };
+  const parentNote = await readTextFile(parentFile);
+  const hasProjectWork = parentNote?.replace(/^\s*#{1,6}[^\n]*$/gm, "").trim();
+  return { file: hasProjectWork ? parentFile : worktreeFile };
 }
 async function createNote(worktree) {
   const target = await resolveWorktreeNote(worktree);
