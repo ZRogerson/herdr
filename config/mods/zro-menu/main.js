@@ -122,7 +122,7 @@ export default class Menu extends View {
     const it = items(props(), this.git)[i];
     if (!it) return;
     closeOverlay(props()?.overlay);
-    if (it[1] === "worktree") openOverlay({ mod: "zro-worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 620, height: 600 }), props: it[2] });
+    if (it[1] === "worktree") openOverlay({ mod: "zro-worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 620, height: 720 }), props: it[2] });
     else if (it[1] === "project.edit") openOverlay({ mod: "zro-board-card", kind: "dialog", width: 620, height: 580, props: it[2] });
     else if (it[1] === "tab.close" || it[1] === "space.close") {
       const space = it[1] === "space.close"
@@ -134,7 +134,7 @@ export default class Menu extends View {
       cx.spawn(async () => {
         const kind = await checkout(folder, space.machine).catch(() => undefined);
         if (kind === "linked" && spaces().some(s => s.id === space.id))
-          openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 600,
+          openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 720,
             props: { folder, machine: space.machine, name: space.name, action: "remove" } });
         else if (kind !== undefined) run(it[1], it[2]);
         else notify({ title: "Could not check whether this tab is a worktree", level: "error" });

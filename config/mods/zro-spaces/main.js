@@ -798,7 +798,7 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/${icon}.svg`).size(13));
     const close = (cx) => {
       if (g?.linked) {
-        openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 600,
+        openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 720,
           props: { space: w.id, action: "remove" } });
         return;
       }
@@ -812,7 +812,7 @@ export default class Spaces extends View {
             exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: folder, on: w.machine }),
           );
           if (top.code === 0 && common.code === 0 && common.stdout.trim() !== `${top.stdout.trim()}/.git`)
-            openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 600,
+            openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 720,
               props: { space: w.id, action: "remove" } });
           else if ((top.code === 0 && common.code === 0) || /not a git repository/i.test(top.stderr))
             run("space.close", { id: w.id });

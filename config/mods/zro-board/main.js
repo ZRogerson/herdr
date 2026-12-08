@@ -295,7 +295,7 @@ export default class ProjectBoard extends View {
 
   closeCard(card) {
     if (!card.checkout) return;
-    openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 600,
+    openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 720,
       props: { folder: card.checkout, machine: card.machine, action: "remove",
         cardId: card.id } });
   }

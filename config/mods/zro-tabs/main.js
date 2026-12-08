@@ -53,7 +53,7 @@ export default class Tabs extends View {
         if (failed && !/not a git repository/i.test(failed.stderr))
           notify({ title: "Could not check whether this tab is a worktree", level: "error" });
         else if (!failed && common.stdout.trim() !== `${top.stdout.trim()}/.git`)
-          openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 600,
+          openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 720,
             props: { folder: space.folder, machine: space.machine, name: space.name, action: "remove" } });
         else run("tab.close", { id: tab.id });
       } catch { notify({ title: "Could not check whether this tab is a worktree", level: "error" }); }
