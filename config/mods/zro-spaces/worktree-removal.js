@@ -84,7 +84,9 @@ export async function removeWorktree(job) {
     if (!job.noteShared && await readTextFile(noteFile) !== null) {
       const trash = `${appHome()}/mods/zro-notes/projects/.trash`;
       await fs.mkdir(trash, { recursive: true });
-      await fs.rename(noteFile, `${trash}/${noteFile.split("/").pop().replace(/\.md$/, "")}-${Date.now()}.md`);
+      const destination = `${trash}/${noteFile.split("/").pop().replace(/\.md$/, "")}-${Date.now()}.md`;
+      const moved = await exec("python3", ["-c", "import os, sys; os.rename(sys.argv[1], sys.argv[2])", noteFile, destination]);
+      if (moved.code !== 0) throw new Error((moved.stderr || moved.stdout).trim() || "Could not move the project note to trash.");
     }
   } catch (error) {
     error.removed = true;

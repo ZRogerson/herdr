@@ -182,3 +182,32 @@ test('successful project removal refreshes repo status in the Spaces panel', () 
   panel.checkNew({ notify() {} });
   assert.deepEqual(refresh, ['main']);
 });
+
+test('removal moves the note after Git cleanup without fs.rename', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../config/mods/zro-spaces/worktree-removal.js'), 'utf8')
+    .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
+  const calls = [];
+  const context = vm.createContext({
+    appHome: () => '/app', fs: { mkdir: async () => {} },
+    panes: () => [], spaces: () => [], run: () => {},
+    readTextFile: async () => 'Finished project note',
+    exec: async (command, args) => {
+      calls.push([command, args]);
+      if (command === 'python3') return { code: 0, stdout: '' };
+      if (args[0] === 'symbolic-ref') return { code: 0, stdout: 'feature/done\n' };
+      if (args.includes('status')) return { code: 0, stdout: '' };
+      if (args.includes('--absolute-git-dir')) return { code: 0, stdout: '/repo/.git/worktrees/done\n' };
+      if (args.includes('--get-regexp')) return { code: 1, stdout: '' };
+      if (args.includes('--porcelain') && args.includes('-z'))
+        return { code: 0, stdout: 'worktree /repo/done\0branch refs/heads/feature/done\0\0' };
+      return { code: 0, stdout: '' };
+    },
+  });
+  vm.runInContext(`${source}\nglobalThis.remove = removeWorktree;`, context);
+  await context.remove({ repo: { top: '/repo/done', main: '/repo', branch: 'feature/done' },
+    on: null, archive: false, statusSnapshot: '', noteSnapshot: 'Finished project note',
+    unpushed: [], dirty: false, noteFile: '/app/mods/zro-notes/projects/done.md' });
+  const move = calls.find(([command]) => command === 'python3');
+  assert.equal(move[1][2], '/app/mods/zro-notes/projects/done.md');
+  assert.match(move[1][3], /\/projects\/\.trash\/done-\d+\.md$/);
+});

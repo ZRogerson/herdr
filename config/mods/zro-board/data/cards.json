@@ -101,27 +101,6 @@
     }
   },
   {
-    "title": "zr-pr-flow",
-    "branch": "feature/handoff-github-error-detail",
-    "repo": "/Users/zacrogerson/dev/fabric-studio",
-    "machine": null,
-    "checkout": "/Users/zacrogerson/.herdr/worktrees/fabric-studio/zr-pr-flow",
-    "stage": "review",
-    "id": "worktree-1796754724066-khlv6u7",
-    "pr": {
-      "number": 537,
-      "url": "https://github.com/apolloio/fabric-studio/pull/537",
-      "state": "MERGED",
-      "isDraft": false,
-      "reviewDecision": "REVIEW_REQUIRED",
-      "mergedAt": "2026-11-23T19:47:59Z",
-      "mergeable": "UNKNOWN",
-      "attention": false,
-      "detail": "Merged",
-      "checkedAt": 1796765788861
-    }
-  },
-  {
     "title": "SSO",
     "branch": "zr/sso-discovery-guide",
     "repo": "/Users/zacrogerson/dev/leadgenie",
