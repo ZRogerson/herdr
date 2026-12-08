@@ -1,8 +1,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const { spawnSync } = require('node:child_process');
 
 function board(globals) {
   const source = fs.readFileSync(path.join(__dirname, '../config/mods/zro-board/main.js'), 'utf8')
@@ -12,6 +14,62 @@ function board(globals) {
   vm.runInContext(source, context);
   return new context.Subject();
 }
+
+function boardCard(globals) {
+  const source = fs.readFileSync(path.join(__dirname, '../config/mods/zro-board-card/main.js'), 'utf8')
+    .replace(/^import .*;\n/gm, '')
+    .replace(/export default class (\w+)/, 'globalThis.Subject = class $1');
+  const context = vm.createContext({ View: class {}, ...globals });
+  vm.runInContext(source, context);
+  return new context.Subject();
+}
+
+test('delete choice carries archive or discard through worktree removal', () => {
+  const opened = [];
+  const card = boardCard({ props: () => ({ overlay: 'delete' }), closeOverlay() {},
+    openOverlay: overlay => opened.push(overlay) });
+  card.deleteCard = { id: 'card', checkout: '/repo/worktree', machine: null };
+  card.confirmDelete(true, {});
+  card.confirmDelete(false, {});
+  assert.equal(opened[0].props.requireArchive, true);
+  assert.equal(opened[0].props.skipArchive, false);
+  assert.equal(opened[1].props.requireArchive, false);
+  assert.equal(opened[1].props.skipArchive, true);
+});
+
+test('archive-card preserves a note in the configured archive directory', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zro-card-archive-'));
+  try {
+    const archive = path.join(root, 'archive');
+    fs.mkdirSync(path.join(root, 'data'));
+    fs.mkdirSync(archive);
+    fs.writeFileSync(path.join(root, 'data/zro-notes.json'), JSON.stringify({ archive_dir: archive }));
+    const result = spawnSync('python3', [path.join(__dirname, '../config/mods/zro-notes/archive.py'),
+      'archive-card', JSON.stringify({ title: 'Project', repo: '/repo', branch: 'feature', note: 'Useful notes.' })],
+    { encoding: 'utf8', env: { ...process.env, HERDR_APP_HOME: root } });
+    assert.equal(result.status, 0, result.stderr);
+    const saved = fs.readFileSync(result.stdout.trim(), 'utf8');
+    assert.match(saved, /# Project/);
+    assert.match(saved, /Useful notes\./);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('card editor uses the checkout project note', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../config/mods/zro-board-card/store.js'), 'utf8')
+    .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
+  const writes = [];
+  const context = vm.createContext({ appHome: () => '/app',
+    readTextFile: async file => file.endsWith('/projects/zr-pr-flow.md') ? '# zr-pr-flow\n' : null,
+    writeTextFile: async (...args) => writes.push(args),
+    exec: async () => ({ code: 0 }),
+  });
+  vm.runInContext(`${source}\nglobalThis.notes = { projectNotePath, cardNote, saveCardNote };`, context);
+  const card = { id: 'card', title: 'PR flow', checkout: '/worktrees/zr-pr-flow' };
+  assert.equal(context.notes.projectNotePath(card), '/app/mods/zro-notes/projects/zr-pr-flow.md');
+  assert.equal(await context.notes.cardNote(card), '# zr-pr-flow\n');
+  await context.notes.saveCardNote(card, '# zr-pr-flow\nUpdated\n');
+  assert.equal(writes[0][0], '/app/mods/zro-notes/projects/zr-pr-flow.md');
+});
 
 test('drag targets account for horizontal scroll and UI zoom', () => {
   const panel = board({ settings: () => ({ zoom: 1.2 }) });

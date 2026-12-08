@@ -46,16 +46,18 @@ async function createNote(worktree) {
   catch (error) { if (await readTextFile(target.file) === null) throw error; }
 }
 
-async function attachIdeaNote(cardId, worktree) {
-  if (!cardId || !/^(?:idea|worktree)-[a-zA-Z0-9-]+$/.test(cardId)) return;
-  const idea = (await readTextFile(`${appHome()}/mods/zro-board/data/notes/${cardId}.md`))?.trim();
-  if (!idea) return;
+async function moveCardNote(cardId, worktree) {
+  if (!/^(?:idea|worktree)-[a-zA-Z0-9-]+$/.test(cardId ?? "")) return;
+  const source = `${noteDirectory()}/${cardId}.md`;
+  const note = await readTextFile(source);
+  if (note === null) return;
   const target = await resolveWorktreeNote(worktree);
-  const previous = await readTextFile(target.file);
-  if (previous === null) throw new Error("Could not find the worktree note for the idea.");
-  const marker = `## Board idea — ${cardId}`;
-  if (previous.includes(marker)) return;
-  await writeTextFile(target.file, `${previous.trimEnd()}\n\n${marker}\n\n${idea}\n`, previous);
+  const current = await readTextFile(target.file);
+  if (current === null) throw new Error("Could not find the worktree project note.");
+  const content = current.replace(/^\s*#{1,6}[^\n]*$/gm, "").trim()
+    ? `${current.trimEnd()}\n\n${note.trim()}\n` : note;
+  await writeTextFile(target.file, content, current);
+  await fs.unlink(source);
 }
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -208,7 +210,7 @@ export default class Worktree extends View {
     this.summaryReady = false;
     this.summaryEdited = false;
     this.archiveEnabled = false;
-    this.processNote = true;
+    this.processNote = !props()?.skipArchive;
     this.summarizing = false;
     cx.spawn(async (cx) => {
       try {
@@ -241,7 +243,7 @@ export default class Worktree extends View {
             this.archiveEnabled = (await readTextFile(archiveConfig())) !== null;
             this.repo = repo;
             cx.notify();
-            if (this.archiveEnabled) {
+            if (this.archiveEnabled && this.processNote) {
               this.summarizing = true;
               cx.notify();
               const commits = await git(repo.top, ["log", "--max-count=30", "--format=%h %s", "master..HEAD"], this.on);
@@ -392,7 +394,7 @@ export default class Worktree extends View {
     if (checkout) {
       if (props()?.cardId) {
         await createNote(checkout.path);
-        await attachIdeaNote(props().cardId, checkout.path);
+        await moveCardNote(props().cardId, checkout.path);
       }
       this.open(checkout);
       return "";
@@ -411,7 +413,7 @@ export default class Worktree extends View {
     if (!r.ok) return r.err || "git worktree add failed.";
     const p = props();
     await createNote(path);
-    await attachIdeaNote(p.cardId, path);
+    await moveCardNote(p.cardId, path);
     if (p.cardId) setShared("zro-board.worktree-created", { cardId: p.cardId, path, at: Date.now() });
     this.close();
     // Leave spaces unnamed so they follow the checkout folder and nest under the repo.
@@ -548,7 +550,7 @@ export default class Worktree extends View {
       .child(div().text_color(t.muted).child(detail))
       .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
       .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`)))
-      .when(remove && r?.linked && this.archiveEnabled && !props()?.requireArchive, (el) => el.child(h_flex().gap(8).items_center().cursor_pointer()
+      .when(remove && r?.linked && this.archiveEnabled && !props()?.requireArchive && !props()?.skipArchive, (el) => el.child(h_flex().gap(8).items_center().cursor_pointer()
         .id("worktree-process-note")
         .on_click((_event, cx) => { this.processNote = !this.processNote; this.error = ""; cx.notify(); })
         .child(div().text_color(t.foreground).child(this.processNote ? "☑" : "☐"))

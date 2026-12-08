@@ -4,7 +4,7 @@ import { checking, exec, layout, openOverlay, panes, run, setShared, shared, spa
 import { boardConfig, changeCards, loadCards } from "./store.js";
 
 const stages = [
-  ["idea", "Idea"], ["backlog", "Backlog"], ["in_progress", "In progress"],
+  ["backlog", "Backlog"], ["in_progress", "In progress"],
   ["review", "Review"], ["done", "Done"],
 ];
 const boardPadding = 10;
@@ -223,14 +223,6 @@ export default class ProjectBoard extends View {
     });
   }
 
-  createIdea() {
-    const active = spaces().find(space => space.active)?.id;
-    const repos = [...this.repos].sort((a, b) =>
-      Number(b.spaces?.includes(active)) - Number(a.spaces?.includes(active)));
-    openOverlay({ mod: "zro-board-card", kind: "dialog", width: 620, height: 580,
-      props: { repos } });
-  }
-
   edit(card) {
     openOverlay({ mod: "zro-board-card", kind: "dialog", width: 620, height: 580,
       props: { card, repos: this.repos } });
@@ -383,15 +375,15 @@ export default class ProjectBoard extends View {
           .on_click((_event, cx) => cx.stop_propagation()).child("⠿"))
         .child(div().flex_1().min_w(0).text_size(12).font_semibold().text_color(t.foreground)
           .truncate().tooltip(card.title).child(card.title))
-        .when(card.stage === "idea", el => el.child(div().id(`board-delete-${card.id}`)
+        .child(div().id(`board-delete-${card.id}`)
           .size(20).flex_none().flex().items_center().justify_center().rounded(4)
-          .text_size(15).text_color(t.dim).cursor_pointer().tooltip("Delete idea")
+          .text_size(15).text_color(t.dim).cursor_pointer().tooltip("Delete project")
           .hover(el => el.bg(t.raised).text_color(t.blocked))
           .on_click((_event, clickCx) => {
             clickCx.stop_propagation();
             openOverlay({ mod: "zro-board-card", kind: "dialog", width: 440, height: 205,
               props: { deleteCard: card } });
-          }).child("×"))))
+          }).child("×")))
       .child(h_flex().items_center().gap(6)
         .child(div().flex_none().px(6).py(2).rounded(4).bg(t.chrome).border(1).border_color(t.border)
           .text_size(9).text_color(t.muted).child(card.repo?.split("/").pop() ?? "Repository"))
@@ -433,7 +425,7 @@ export default class ProjectBoard extends View {
         .on_window_mouse_move((event, cx) => this.dragMove(event, cx))
         .on_window_mouse_up("left", (_event, cx) => this.endDrag(cx))
         .children(stages.map(([stage, label]) => {
-          const cards = this.cards.filter(card => card.stage === stage);
+          const cards = this.cards.filter(card => (card.stage === "idea" ? "backlog" : card.stage) === stage);
           const over = this.drag?.active && this.drag.target === stage;
           const tone = stageTone(stage, t);
           return v_flex().id(`board-${stage}`).flex_1().min_w(columnMinWidth).h_full().rounded(8)
@@ -443,15 +435,14 @@ export default class ProjectBoard extends View {
               .child(div().font_semibold().text_size(11).text_color(t.foreground).child(label))
               .child(div().px(6).py(2).rounded(4).bg(t.raised).text_size(9).text_color(t.muted).child(String(cards.length)))
               .child(div().flex_1())
-              .when(stage === "idea", el => el.child(div().id("board-new").size(22).rounded(5)
+              .when(stage === "backlog", el => el.child(div().id("board-new").size(22).rounded(5)
                 .flex().items_center().justify_center().bg(t.selected).text_size(16).text_color(t.accent)
-                .cursor_pointer().tooltip("New idea").hover(el => el.bg(t.hover).text_color(t.foreground))
-                .on_click(() => this.createIdea()).child("+"))))
+                .cursor_pointer().tooltip("New space").hover(el => el.bg(t.hover).text_color(t.foreground))
+                .on_click(() => run("space.new")).child("+"))))
             .child(v_flex().flex_1().min_h(0).overflow_y_scroll().gap(7).p(7)
               .when(cards.length === 0, el => el.child(v_flex().py(18).gap(5).items_center()
                 .child(div().text_size(11).text_color(over ? t.accent : t.dim)
-                  .child(over ? "Release to move" : stage === "idea" ? "Ideas start here" : "No cards yet"))
-                .when(stage === "idea" && !over, el => el.child(div().text_size(10).text_color(t.dim).child("Use + to capture one")))))
+                  .child(over ? "Release to move" : "No cards yet"))))
               .children(cards.map(card => this.renderCard(card, t, cx))));
         }))));
   }

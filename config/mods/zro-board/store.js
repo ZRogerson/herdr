@@ -49,17 +49,3 @@ export async function changeCards(change) {
     }
   }
 }
-
-export async function cardNote(id) {
-  const { directory } = await boardConfig();
-  return (await readTextFile(`${directory}/notes/${id}.md`)) ?? "";
-}
-
-export async function saveCardNote(id, text) {
-  const { directory } = await boardConfig();
-  await ensureDirectory(`${directory}/notes`);
-  const file = `${directory}/notes/${id}.md`;
-  const previous = await readTextFile(file);
-  if (previous === text) return;
-  await writeTextFile(file, text, previous);
-}

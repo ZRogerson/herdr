@@ -121,6 +121,17 @@ def archive(details: dict) -> str:
     return str(archived)
 
 
+def archive_card(details: dict) -> str:
+    title = details["title"].strip()
+    if not title:
+        raise ValueError("The project card needs a title before archiving.")
+    body = (f"# {title}\n\nDate: {datetime.date.today().isoformat()}\n"
+            f"Repository: {details.get('repo') or 'Unknown'}\n"
+            f"Branch: {details.get('branch') or 'None'}\n\n"
+            f"## Notes\n\n{details.get('note', '').rstrip()}\n")
+    return str(write_archive(title, "card", body))
+
+
 def record_archive_location(note_path: Path, archived: Path, kind: str) -> None:
     with note_path.open("r+", encoding="utf-8") as note:
         fcntl.flock(note, fcntl.LOCK_EX)
@@ -211,6 +222,8 @@ def main() -> int:
         print(draft(details))
     elif action == "archive":
         print(archive(details))
+    elif action == "archive-card":
+        print(archive_card(details))
     elif action == "process":
         print(process_project(details))
     else:

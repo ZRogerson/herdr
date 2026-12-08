@@ -50,26 +50,31 @@ export async function changeCards(change) {
   }
 }
 
-export async function cardNote(id) {
-  const { directory } = await boardConfig();
-  return (await readTextFile(`${directory}/notes/${id}.md`)) ?? "";
+export function projectNotePath(card) {
+  const folder = card.checkout || card.previousCheckouts?.at(-1);
+  const name = (folder ? folder.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() : card.id)
+    ?.normalize("NFC").replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
+  if (!name || name === "." || name === "..") throw new Error("The project needs a name for its note.");
+  return `${appHome()}/mods/zro-notes/projects/${name}.md`;
 }
 
-export async function trashCardNote(id) {
-  if (!/^[-\w]+$/.test(id)) throw new Error("Invalid card ID.");
-  const { directory } = await boardConfig();
-  const source = `${directory}/notes/${id}.md`;
+export async function cardNote(card) {
+  return (await readTextFile(projectNotePath(card))) ?? "";
+}
+
+export async function trashCardNote(card) {
+  if (!/^[-\w]+$/.test(card.id)) throw new Error("Invalid card ID.");
+  const source = projectNotePath(card);
   if (await readTextFile(source) == null) return;
-  const trash = `${directory}/notes/.trash`;
+  const trash = `${appHome()}/mods/zro-notes/projects/.trash`;
   await ensureDirectory(trash);
-  const moved = await exec("mv", [source, `${trash}/${id}-${Date.now()}.md`]);
-  if (moved.code !== 0) throw new Error((moved.stderr || moved.stdout).trim() || "Could not move idea note to trash.");
+  const moved = await exec("mv", [source, `${trash}/${card.id}-${Date.now()}.md`]);
+  if (moved.code !== 0) throw new Error((moved.stderr || moved.stdout).trim() || "Could not move project note to trash.");
 }
 
-export async function saveCardNote(id, text) {
-  const { directory } = await boardConfig();
-  await ensureDirectory(`${directory}/notes`);
-  const file = `${directory}/notes/${id}.md`;
+export async function saveCardNote(card, text) {
+  const file = projectNotePath(card);
+  await ensureDirectory(`${appHome()}/mods/zro-notes/projects`);
   const previous = await readTextFile(file);
   if (previous === text) return;
   await writeTextFile(file, text, previous);

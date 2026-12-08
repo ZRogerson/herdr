@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
-import { closeOverlay, openOverlay, props, setShared, shared, theme } from "herdr";
+import { appHome, closeOverlay, exec, openOverlay, props, setShared, shared, theme } from "herdr";
 import { cardNote, changeCards, saveCardNote, trashCardNote } from "./store.js";
 
 const branchName = title => title.toLowerCase().normalize("NFC")
@@ -54,7 +54,7 @@ export default class ProjectIdea extends View {
       field.on("blur", (_event, cx) => cx.spawn(async cx => { await this.persist(); cx.notify(); }));
     if (this.card) cx.spawn(async cx => {
       try {
-        this.notes.set_value(await cardNote(this.id));
+        this.notes.set_value(await cardNote(this.card));
         this.loadingNotes = false;
         if (this.revision > 0) this.scheduleSave(cx);
         else this.status = "Saved";
@@ -101,7 +101,7 @@ export default class ProjectIdea extends View {
     if (key === this.lastSaved) return true;
     const revision = this.revision;
     this.queue = this.queue.catch(() => {}).then(async () => {
-      await changeCards(cards => {
+      const updatedCards = await changeCards(cards => {
         const current = cards.find(card => card.id === this.id);
         if (this.card && !current) throw new Error("This card was deleted.");
         const mutable = !current || (["idea", "backlog"].includes(current.stage) && !current.checkout);
@@ -109,12 +109,12 @@ export default class ProjectIdea extends View {
           branch: mutable ? snapshot.branch : current.branch,
           repo: mutable ? snapshot.repo : current.repo,
           machine: mutable ? snapshot.machine : current.machine,
-          stage: current?.stage ?? "idea", updatedAt: Date.now() };
+          stage: current?.stage ?? "backlog", updatedAt: Date.now() };
         return cards.some(card => card.id === this.id)
           ? cards.map(card => card.id === this.id ? updated : card)
           : [...cards, updated];
       });
-      await saveCardNote(this.id, snapshot.note);
+      await saveCardNote(updatedCards.find(card => card.id === this.id), snapshot.note);
       this.lastSaved = key;
       setShared("zro-board.changed", Date.now());
       if (revision === this.revision) { this.status = "Saved"; this.error = ""; }
@@ -136,35 +136,41 @@ export default class ProjectIdea extends View {
     if (this.revision > 0) await this.persist();
   }
 
-  confirmDelete(cx) {
+  confirmDelete(archive, cx) {
     if (this.deleting) return;
     const card = this.deleteCard;
     if (card.checkout) {
       closeOverlay(props().overlay);
       openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620, height: 600,
         props: { folder: card.checkout, machine: card.machine, action: "remove",
-          cardId: card.id, requireArchive: true } });
+          cardId: card.id, requireArchive: archive, skipArchive: !archive } });
       return;
     }
     this.deleting = true;
     cx.spawn(async cx => {
       try {
+        if (archive) {
+          const note = await cardNote(card);
+          const result = await exec("python3", [`${appHome()}/mods/zro-notes/archive.py`, "archive-card",
+            JSON.stringify({ title: card.title, repo: card.repo, branch: card.branch, note })]);
+          if (result.code !== 0) throw new Error((result.stderr || result.stdout).trim() || "Could not archive project card.");
+        }
         let deleted = false;
         await changeCards(cards => {
           deleted = false;
           return cards.filter(current => {
             if (current.id !== card.id) return true;
-            if (current.stage !== "idea" || current.checkout) return true;
+            if (current.checkout) return true;
             deleted = true;
             return false;
           });
         });
-        if (!deleted) throw new Error("This idea changed. Reopen it before deleting.");
+        if (!deleted) throw new Error("This project changed. Reopen it before deleting.");
         setShared("zro-board.changed", Date.now());
-        await trashCardNote(card.id);
+        await trashCardNote(card);
         closeOverlay(props().overlay);
       } catch (error) {
-        this.error = `Could not delete idea: ${error?.message ?? error}`;
+        this.error = `Could not delete project: ${error?.message ?? error}`;
         this.deleting = false;
         cx.notify();
       }
@@ -178,15 +184,17 @@ export default class ProjectIdea extends View {
       .bg(color).text_color(t.foreground).font_semibold().cursor_pointer()
       .hover(el => el.opacity(0.8)).on_click(click).child(label);
     return v_flex().id("confirm-idea-delete").size_full().p(18).gap(12).bg(t.popover).text_size(12)
-      .child(div().text_size(16).font_semibold().text_color(t.foreground).child("Delete idea?"))
+      .child(div().text_size(16).font_semibold().text_color(t.foreground).child("Delete project?"))
       .child(div().flex_1().text_color(t.muted).child(card.checkout
-        ? `“${card.title}” has a worktree. Continue to archive the project and remove its worktree.`
-        : `Remove “${card.title}” from the board? Its note will be kept in the local trash folder.`))
+        ? `“${card.title}” has a worktree. Archive its completed work or discard it before removal.`
+        : `Archive “${card.title}” and its notes, or discard it. Discarded notes remain in local trash for recovery.`))
       .when(Boolean(this.error), el => el.child(div().text_color(t.blocked).child(this.error)))
       .child(h_flex().justify_end().gap(8)
         .child(button("delete-cancel", "Cancel", t.raised, () => closeOverlay(props().overlay)))
-        .child(button("delete-confirm", card.checkout ? "Continue" : "Delete idea", t.blocked,
-          (_event, clickCx) => this.confirmDelete(clickCx))));
+        .child(button("delete-discard", "Discard and delete", t.blocked,
+          (_event, clickCx) => this.confirmDelete(false, clickCx)))
+        .child(button("delete-archive", "Archive and delete", t.raised,
+          (_event, clickCx) => this.confirmDelete(true, clickCx))));
   }
 
   render(cx) {
