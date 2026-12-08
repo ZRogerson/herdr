@@ -42,6 +42,18 @@ async function createNote(worktree) {
   catch (error) { if (await readTextFile(target.file) === null) throw error; }
 }
 
+async function attachIdeaNote(cardId, worktree) {
+  if (!cardId || !/^(?:idea|worktree)-[a-zA-Z0-9-]+$/.test(cardId)) return;
+  const idea = (await readTextFile(`${appHome()}/mods/zro-board/data/notes/${cardId}.md`))?.trim();
+  if (!idea) return;
+  const target = await resolveWorktreeNote(worktree);
+  const previous = await readTextFile(target.file);
+  if (previous === null) throw new Error("Could not find the worktree note for the idea.");
+  const marker = `## Board idea — ${cardId}`;
+  if (previous.includes(marker)) return;
+  await writeTextFile(target.file, `${previous.trimEnd()}\n\n${marker}\n\n${idea}\n`, previous);
+}
+
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s, all = panes()) {
   if (!s) return null;
@@ -181,7 +193,7 @@ export default class Worktree extends View {
     this.repo = undefined; // undefined: looking, null: not in git
     this.dirty = false;
     this.unpushed = [];
-    this.summary = TextareaState.new({ placeholder: "Describe what this worktree accomplished…", rows: 16 });
+    this.summary = TextareaState.new({ placeholder: "Describe what this project accomplished…", rows: 16 });
     this.summary.on("change", (_event, cx) => {
       if (this.settingSummary) return;
       this.summaryEdited = true;
@@ -313,9 +325,19 @@ export default class Worktree extends View {
 
   queueRemoval(cx) {
     if (!this.repo?.linked) return;
+    if (props()?.requireArchive && !this.archiveEnabled) {
+      this.error = `Set archive_dir in ${archiveConfig()} before closing this board card.`;
+      cx.notify();
+      return;
+    }
     const processNote = this.archiveEnabled && this.processNote !== false;
+    if (props()?.requireArchive && !processNote) {
+      this.error = "Board cards require a completed work archive.";
+      cx.notify();
+      return;
+    }
     if (processNote && this.summarizing) {
-      this.error = "Wait for the completed work summary to finish before removing this worktree.";
+      this.error = "Wait for the completed work summary to finish before removing this project.";
       cx.notify();
       return;
     }
@@ -337,7 +359,7 @@ export default class Worktree extends View {
     setShared("zro-worktree.remove-jobs", [...jobs, {
       id: `${Date.now()}-${Math.random()}`,
       repo: { main: this.repo.main, top: this.repo.top, name: this.repo.name, branch: this.repo.branch },
-      on: this.on ?? null, archive: processNote, summary,
+      on: this.on ?? null, archive: processNote, summary, boardCardId: props()?.cardId ?? null,
       statusSnapshot: this.statusSnapshot, noteSnapshot: this.noteSnapshot,
       noteFile: this.noteFile,
       unpushed: [...this.unpushed], dirty: this.dirty,
@@ -363,7 +385,14 @@ export default class Worktree extends View {
     const path = `${this.root}/${this.repo.name}/${slug(branch)}`;
     this.list = await checkouts(this.repo, this.on);
     const checkout = this.list.find(c => c.branch === branch || c.path === branch);
-    if (checkout) { this.open(checkout); return ""; }
+    if (checkout) {
+      if (props()?.cardId) {
+        await createNote(checkout.path);
+        await attachIdeaNote(props().cardId, checkout.path);
+      }
+      this.open(checkout);
+      return "";
+    }
     const valid = await git(this.repo.main, ["check-ref-format", "--branch", branch], this.on);
     if (!valid.ok) return valid.err || "Enter a valid branch name.";
     const exists = (await git(this.repo.main, ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], this.on)).ok;
@@ -378,6 +407,8 @@ export default class Worktree extends View {
     if (!r.ok) return r.err || "git worktree add failed.";
     const p = props();
     await createNote(path);
+    await attachIdeaNote(p.cardId, path);
+    if (p.cardId) setShared("zro-board.worktree-created", { cardId: p.cardId, path, at: Date.now() });
     this.close();
     // Leave spaces unnamed so they follow the checkout folder and nest under the repo.
     run("space.new", { folder: path, machine: this.on ?? "", tab: p.tab, argv: p.argv });
@@ -391,6 +422,7 @@ export default class Worktree extends View {
 
   open(c) {
     if (!c) return;
+    if (props()?.cardId) setShared("zro-board.worktree-created", { cardId: props().cardId, path: c.path, at: Date.now() });
     this.close();
     const s = spaceOf(c.path, this.list, this.on, spaces(), panes());
     if (s) run("space.select", { id: s.id });
@@ -451,7 +483,7 @@ export default class Worktree extends View {
       .gap(10)
       .bg(t.popover)
       .text_size(13)
-      .child(h_flex().child(div().flex_1().font_semibold().text_color(t.foreground).child(`Open or create worktree${r ? ` of ${r.name}` : ""}`)).child(div().text_size(11).text_color(t.dim).child(r ? count : "")))
+        .child(h_flex().child(div().flex_1().font_semibold().text_color(t.foreground).child(`Open or create project${r ? ` in ${r.name}` : ""}`)).child(div().text_size(11).text_color(t.dim).child(r ? count : "")))
       .when(r === undefined || (r && this.list === undefined), (el) => el.child(div().text_color(t.muted).child("\u2026")))
       .when(r === null, (el) => el.child(div().text_color(t.muted).child(`${this.folder ? tilde(this.folder, this.userHome ?? "") : "This folder"} is not in a git repository.`)))
       .when(Boolean(r && this.list), (el) =>
@@ -468,7 +500,7 @@ export default class Worktree extends View {
                   .size_full()
                   .overflow_y_scroll()
                   .children(rows.map(row))
-                  .when(rows.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child("No matching worktrees."))),
+                  .when(rows.length === 0, (el) => el.child(div().p(10).text_color(t.dim).child("No matching projects."))),
               )
               .child(Scrollbar.vertical("wt-list").absolute().inset_0()),
           ),
@@ -487,7 +519,7 @@ export default class Worktree extends View {
     const remove = props()?.action === "remove";
     const s = this.space();
     const r = this.repo;
-    const title = remove ? `Remove worktree ${s?.name || r?.top?.split("/").pop() || ""}?` : `New worktree${r ? ` of ${r.name}` : ""}`;
+    const title = remove ? `Remove project ${s?.name || r?.top?.split("/").pop() || ""}?` : `New project${r ? ` in ${r.name}` : ""}`;
     const detail =
       r === undefined
         ? "…"
@@ -497,7 +529,7 @@ export default class Worktree extends View {
             ? !r.linked
               ? "This is the repository's main checkout, not a worktree."
               : `After confirmation, removes ${tilde(r.top, this.userHome)} in the background, then closes the space. The project note remains. ${r.branch ? `Also deletes local branch ${r.branch}, including if unmerged.` : "Detached HEAD: no branch to delete."} The remote branch is kept.`
-            : `A new space on a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. New branches always start from master.`;
+            : `A new project space with a checkout in ${tilde(this.root, this.userHome)}/${r.name}/. New branches always start from master.`;
     const blocked = !r || (remove && !r.linked);
     return v_flex()
       .id("worktree")
@@ -512,7 +544,7 @@ export default class Worktree extends View {
       .child(div().text_color(t.muted).child(detail))
       .when(remove && this.dirty, (el) => el.child(div().text_color(t.blocked).child("It has uncommitted changes: they will be lost.")))
       .when(remove && this.unpushed.length > 0, (el) => el.child(div().text_color(t.blocked).child(`Submodule ${this.unpushed.join(", ")} has commits that aren't pushed anywhere: they will be lost.`)))
-      .when(remove && r?.linked && this.archiveEnabled, (el) => el.child(h_flex().gap(8).items_center().cursor_pointer()
+      .when(remove && r?.linked && this.archiveEnabled && !props()?.requireArchive, (el) => el.child(h_flex().gap(8).items_center().cursor_pointer()
         .id("worktree-process-note")
         .on_click((_event, cx) => { this.processNote = !this.processNote; this.error = ""; cx.notify(); })
         .child(div().text_color(t.foreground).child(this.processNote ? "☑" : "☐"))
@@ -547,7 +579,7 @@ export default class Worktree extends View {
           .child(this.busy ? "working…" : this.processNote && this.summarizing ? "summarizing notes…" : blocked ? "esc close" : remove && this.archiveEnabled && this.processNote ? "review summary · esc cancel" : remove ? "esc cancel" : "↵ create · esc cancel")
           .when(remove && !blocked, el => el.child(div().id("worktree-remove").px(10).py(6).rounded(5)
             .bg(t.raised).text_color(t.blocked).cursor_pointer()
-            .on_click((_e, cx) => this.go(cx)).child("Remove worktree"))),
+            .on_click((_e, cx) => this.go(cx)).child("Remove project"))),
       );
   }
 }

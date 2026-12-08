@@ -120,11 +120,12 @@
                 {
                   "id": "blank",
                   "type": "block",
+                  "hidden": true,
                   "size": {
                     "weight": 1
                   },
                   "content": {
-                    "mod": "zro-blank"
+                    "mod": "zro-board"
                   }
                 }
               ]

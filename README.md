@@ -9,6 +9,7 @@ Edits under `config/` affect the live app.
 | `config/layouts/zro.json` and `zro.svg` | zro layout and preview |
 | `config/themes/zro-grid.json` | Zro Grid theme |
 | `config/mods/` | Supporting mods and their assets |
+| `config/mods/zro-board/data/` | Versioned Kanban cards and idea notes |
 | `config/keys.json` and `config/settings.json` | Shortcuts and app preferences |
 
 Herdr writes local state, bundled defaults, and program icons into this
@@ -16,26 +17,23 @@ directory. Git ignores those paths. `zro` uses some bundled mods and assets
 that Herdr supplies on first launch. New custom layouts, themes, mods, and
 assets can be added with ordinary `git add`.
 
-## Worktrees
+## Projects and worktrees
 
-The `zro` space menu and tab + menu offer one **Open or create worktree**
-action. Enter an exact branch name to open its existing checkout, create a
-checkout for an existing local branch, or create a new branch from local
-`master`. Click a listed checkout (or use the arrow keys and Enter) to open it.
-An existing Herdr space is selected instead of duplicated.
-Right-click a checkout and choose **Remove worktree…** to remove its directory
-and local branch (including an unmerged branch). Remote branches are untouched;
-a detached checkout has no branch to delete.
-After confirmation, the dialog closes and the worktree shows a red moving sheen
-while removal runs. It leaves the Spaces panel only after Git removes it. A
-failure leaves the worktree visible with the reason shown in the panel and a
-notification.
+Each Herdr space is a project, with tabs and agents for its active work. The
+Kanban board stores the same projects as cards and tracks their workflow stage.
+The Herdr UI workspace is the exception. Card titles are shown in the spaces
+sidebar, while repository and branch details appear as subtext. The board and
+its card editor live in `config/mods/zro-board/` and
+`config/mods/zro-board-card/`; cards and idea notes are versioned in
+`config/mods/zro-board/data/`. Board columns have minimum widths and scroll
+horizontally when the available width is smaller than the five columns.
 
-The spaces panel lists every Git worktree of repositories represented by an
-open space, including unopened checkouts. Click an unopened checkout to open
-it. Machine sections stay expanded; collapsing a repository space hides its
-worktrees and agents. Local Git directory changes and periodic refreshes
-update the list.
+The project menu can open or create a Git worktree for another project space.
+Enter an exact branch name to open an existing checkout, create a checkout for
+an existing local branch, or create a new branch from local `master`. Existing
+project spaces are selected instead of duplicated. Removing a project checkout
+also removes its local branch, including an unmerged branch; remote branches
+are untouched. The dialog reviews the worktree before removal.
 
 Drag a space card to change its order within the same machine. Drag an agent
 card onto another card in its group to reorder them; sub-agents stay with their

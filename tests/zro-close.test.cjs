@@ -67,25 +67,20 @@ test('linked worktree menu offers removal without a space-close action', async (
   assert.equal(calls.length, 0);
 });
 
-test('container menu renames and hides only the sidebar grouping', () => {
-  const id = JSON.stringify([null, '/repo/.git']);
-  const state = {}, calls = [], closed = [];
+test('linked project menu edits the Kanban card', () => {
+  const card = { id: 'project-card', title: 'Shared Project' };
+  const overlays = [], calls = [];
   const Menu = load('zro-menu/main.js', {
-    props: () => ({ overlay: 'menu', tab: 'container', target: { id, name: 'Repo' } }),
-    shared: key => state[key], setShared: (key, value) => { state[key] = value; },
-    run: (...args) => calls.push(args), closeOverlay: id => closed.push(id),
+    props: () => ({ overlay: 'menu', tab: 'space', target: { id: 'space', card } }),
+    closeOverlay: () => {}, openOverlay: value => overlays.push(value),
+    run: (...args) => calls.push(args),
   });
   const menu = new Menu();
-  menu.nameInput = { focus() {}, value: () => 'Product' };
-  menu.choose(0, { notify() {} });
-  assert.equal(menu.renaming, true);
-  menu.saveContainerName();
-  assert.equal(state['zro.spaces.containers'][id].name, 'Product');
-  menu.choose(1, { notify() {} });
-  assert.equal(state['zro.spaces.hidden'][id], true);
-  assert.equal(state['zro.spaces.containers'][id], undefined);
-  assert.deepEqual(calls, []);
-  assert.equal(closed.length, 2);
+  menu.git = null;
+  menu.choose(0, {});
+  assert.equal(overlays[0].mod, 'zro-board-card');
+  assert.equal(overlays[0].props.card.id, card.id);
+  assert.equal(calls.length, 0);
 });
 
 test('confirmation queues removal and closes the dialog before Git runs', () => {
@@ -154,22 +149,18 @@ test('Spaces keeps the failed checkout and reports the reason', async () => {
   assert.equal(state['zro-worktree.removed'], undefined);
 });
 
-test('successful removal evicts the stale checkout from the Spaces panel', () => {
+test('successful project removal refreshes repo status in the Spaces panel', () => {
   const removed = { top: '/repo/storybook', main: '/repo', on: null, at: 42 };
   const repo = JSON.stringify([null, '/repo/.git']);
   const Spaces = load('zro-spaces/main.js', {
     spaces: () => [], panes: () => [], shared: key => key === 'zro-worktree.removed' ? removed : null,
   });
   const panel = new Spaces();
-  panel.shown = new Set(); panel.born = {}; panel.worktrees = { [repo]: [
-    { path: '/repo/storybook' }, { path: '/repo/other' },
-  ] };
+  panel.shown = new Set(); panel.born = {};
   panel.git = { main: { repo } };
   panel.due = () => new Set();
-  panel.orderingDue = () => false;
   let refresh;
   panel.refreshGit = keys => { refresh = [...keys]; };
   panel.checkNew({ notify() {} });
-  assert.deepEqual(panel.worktrees[repo].map(c => c.path), ['/repo/other']);
   assert.deepEqual(refresh, ['main']);
 });

@@ -4,6 +4,8 @@
 /config/*.d.ts
 /config/mods/**/gpui-kit.d.ts
 /config/mods/**/herdr.d.ts
+/config/mods/**/jsconfig.json
+/config/mods/zro-board/data/notes/.trash/
 /config/**/__pycache__/
 /config/data/
 /config/mods/zro-notes/projects/

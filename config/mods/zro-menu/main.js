@@ -66,14 +66,14 @@ function items(p, git) {
       ];
     case "checkout":
       return [
-        ["Open worktree", "space.new", { folder: tg.folder, machine: tg.machine ?? "" }],
-        ["Remove worktree…", "worktree", { folder: tg.folder, machine: tg.machine, name: tg.name, action: "remove" }],
+        ["Open project", "space.new", { folder: tg.folder, machine: tg.machine ?? "" }],
+        ["Remove project…", "worktree", { folder: tg.folder, machine: tg.machine, name: tg.name, action: "remove" }],
       ];
     case "space":
       return [
-        ["Rename", "space.rename", { id: tg.id }],
-        ...(git ? [["Open or create worktree", "worktree", { space: tg.id, action: "open" }]] : []),
-        ...(git === "linked" ? [["Remove worktree…", "worktree", { space: tg.id, action: "remove" }]] : []),
+        ...(tg.card ? [["Edit project", "project.edit", { card: tg.card }]] : [["Rename", "space.rename", { id: tg.id }]]),
+        ...(git ? [["Open or create project", "worktree", { space: tg.id, action: "open" }]] : []),
+        ...(git === "linked" ? [["Remove project…", "worktree", { space: tg.id, action: "remove" }]] : []),
         ...(git === null || git === "main" ? [["Close", "space.close", { id: tg.id }]] : []),
       ];
     default:
@@ -89,7 +89,7 @@ function items(p, git) {
 }
 
 function menuIcon(command) {
-  const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? "panel-right" : command === "pane.zoom" ? "square" : "terminal";
+  const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") || command === "project.edit" ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? "panel-right" : command === "pane.zoom" ? "square" : "terminal";
   return `mods/workspace-chrome/${name}.svg`;
 }
 
@@ -123,6 +123,7 @@ export default class Menu extends View {
     if (!it) return;
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree") openOverlay({ mod: "zro-worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 620, height: 600 }), props: it[2] });
+    else if (it[1] === "project.edit") openOverlay({ mod: "zro-board-card", kind: "dialog", width: 620, height: 580, props: it[2] });
     else if (it[1] === "tab.close" || it[1] === "space.close") {
       const space = it[1] === "space.close"
         ? spaces().find(s => s.id === it[2].id)

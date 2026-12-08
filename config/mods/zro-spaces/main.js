@@ -1,11 +1,10 @@
-// Workspace spaces: stable colored avatars, worktrees under their checkout,
-// grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
-// switch, right-click for its menu, drag to reorder.
+// Project spaces, grouped by machine when more than one is known. Show the
+// first terminal's repo and branch as context, without grouping projects by repo.
+// Agent state lives below each project. Click to switch, drag to reorder.
 
 import { View, div, image, svg, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { appHome, checking, agents, terminals, focused, setAgentOrder, spaces, machines, panes, run, openOverlay, notify, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { appHome, checking, agents, terminals, focused, setAgentOrder, spaces, machines, panes, run, openOverlay, notify, exec, hc, theme, shared, setShared, readTextFile, watchFolder, window, layout } from "herdr";
 import { removeWorktree } from "./worktree-removal.js";
 
 function layerShades(t) {
@@ -34,13 +33,23 @@ function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
-const rowHeight = ({ tree }) => (tree ? 38 : 40);
+const rowHeight = ({ g }) => (g ? 60 : 40);
 const RAIL_CELL = 32;
-// A space's name and its git tail never shrink below this, so a short one ("api")
-// stays readable instead of turning into an ellipsis next to a long branch.
-const SIDE_MIN = 48;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
+const normalized = value => value?.replace(/\\/g, "/").replace(/\/+$/, "");
+function projectCard(space, ps, cards) {
+  const tabs = new Set((space.tabs ?? []).map(tab => tab.id));
+  const folders = ps.filter(pane => tabs.has(pane.tab) && pane.cwd).map(pane => normalized(pane.cwd));
+  if (!folders.length && space.folder) folders.push(normalized(space.folder));
+  const on = space.machine ?? null;
+  const matches = roots => cards.find(card => (card.machine ?? null) === on && roots(card).some(root => {
+    const path = normalized(root);
+    return path && folders.some(folder => folder === path || folder.startsWith(`${path}/`));
+  }));
+  return matches(card => [card.checkout, ...(card.checkouts ?? [])].filter(Boolean))
+    ?? matches(card => card.previousCheckouts ?? []);
+}
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
@@ -57,10 +66,6 @@ async function both(a, b) {
   if (failed) throw failed.reason;
   return done.map((d) => d.value);
 }
-
-// What a stored color name looks like on an avatar (the same in every mod
-// that draws space avatars): one strong color per hue, light and dark alike.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
 // All 42 transparent portraits in sheet order. Context usage moves from the
 // healthy top row to the injured bottom row; working agents use columns 0–7.
@@ -111,7 +116,10 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
-    this.worktrees = {};
+    this.cards = [];
+    this.cardsChanged = shared("zro-board.changed");
+    this.cardsLoading = false;
+    this.reloadCards(cx);
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
@@ -120,8 +128,7 @@ export default class Spaces extends View {
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // space -> its where() at the last look
     this.watching = new Map(); // local repos' pending folder watches
-    // Spaces made while this runs wait (at most a moment) for their git, so a
-    // worktree appears under its repo instead of jumping there.
+    // Spaces made while this runs wait briefly for their Git branch label.
     this.shown = new Set(spaces().map((s) => s.id));
     this.born = {};
     this.pressed = null;
@@ -205,6 +212,11 @@ export default class Spaces extends View {
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
+    const cardsChanged = shared("zro-board.changed");
+    if (!this.cardsLoading && cardsChanged && cardsChanged !== this.cardsChanged) {
+      this.cardsChanged = cardsChanged;
+      this.reloadCards(cx);
+    }
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes());
     this.processRemoval(cx);
@@ -212,12 +224,38 @@ export default class Spaces extends View {
     if (removed && removed.at !== this.removedAt) {
       this.removedAt = removed.at;
       const repo = JSON.stringify([removed.on ?? null, `${removed.main}/.git`]);
-      this.worktrees[repo] = (this.worktrees[repo] ?? []).filter(c => c.path !== removed.top);
       for (const [key, git] of Object.entries(this.git)) if (git?.repo === repo) due.add(key);
       cx.notify();
     }
     if (due.size) this.refreshGit(due, cx);
-    if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now)) cx.notify();
+    if (sp.some((s) => !this.shown.has(s.id))) cx.notify();
+  }
+
+  reloadCards(cx) {
+    if (checking() || this.cardsLoading) return;
+    this.cardsLoading = true;
+    cx.spawn(async cx => {
+      try {
+        const raw = await readTextFile(`${appHome()}/mods/zro-board/data/cards.json`);
+        const cards = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(cards)) {
+          this.cards = cards;
+          this.syncProjectNames();
+        }
+      }
+      catch { /* Keep the spaces usable if the board store is unavailable. */ }
+      this.cardsLoading = false;
+      cx.notify();
+    });
+  }
+
+  syncProjectNames() {
+    const ps = panes();
+    for (const space of spaces()) {
+      const card = projectCard(space, ps, this.cards);
+      if (card?.title && card.title !== space.name)
+        run("space.rename", { id: space.id, name: card.title });
+    }
   }
 
   processRemoval(cx) {
@@ -236,12 +274,13 @@ export default class Spaces extends View {
       catch (cause) { error = String(cause?.message ?? cause); removed = Boolean(cause?.removed); }
       setShared("zro-worktree.remove-jobs", (shared("zro-worktree.remove-jobs") ?? []).filter(item => item.id !== job.id));
       if (!error || removed)
-        setShared("zro-worktree.removed", { top: job.repo.top, main: job.repo.main, on: job.on, at: Date.now() });
+        setShared("zro-worktree.removed", { top: job.repo.top, main: job.repo.main, on: job.on,
+          boardCardId: job.boardCardId ?? null, at: Date.now() });
       if (error) {
         setShared("zro-worktree.remove-errors", { ...(shared("zro-worktree.remove-errors") ?? {}), [key]: error });
         notify({ title: `Could not remove ${job.repo.branch || job.repo.name}`, body: error, level: "error" });
       } else {
-        notify({ title: `Removed worktree ${job.repo.branch || job.repo.name}` });
+        notify({ title: `Removed project ${job.repo.branch || job.repo.name}` });
       }
       this.removalBusy = false;
       cx.notify();
@@ -402,15 +441,6 @@ export default class Spaces extends View {
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
       const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), top, linked: repo !== `${top}/.git` };
       this.git[key] = info;
-      const listing = await exec("git", ["worktree", "list", "--porcelain", "-z"], { cwd, on });
-      if (listing.code === 0) {
-        this.worktrees[info.repo] = listing.stdout.split("\0\0").flatMap(block => {
-          const fields = block.split("\0");
-          const path = fields.find(l => l.startsWith("worktree "))?.slice(9);
-          if (!path || fields.includes("bare")) return [];
-          return [{ path, branch: fields.find(l => l.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "") ?? "(detached)" }];
-        });
-      }
       if (!on) this.watch(repo, cx);
     } catch {
       // Couldn't ask (the machine is away): keep what it showed, look again later.
@@ -441,9 +471,9 @@ export default class Spaces extends View {
     });
   }
 
-  menu(w) {
+  menu(w, card) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "zro-menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+    openOverlay({ mod: "zro-menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id, card } } });
   }
 
   orderedAgents(items, group) {
@@ -483,70 +513,18 @@ export default class Spaces extends View {
     } else if (over === from) run("space.select", { id: from });
   }
 
-  orderingDue(now) {
-    return this.ordering && now - this.ordering.at >= 1000
-      && this.ordering.machines.every(name => machines().some(m => m.name === name && m.layout === "ready"));
-  }
-
-  // Spaces in order, each worktree space moved under its main checkout's.
+  // One row per project space. The board card owns its project title; Herdr's
+  // space name is used for the app UI project and as a fallback.
   ordered() {
     const sp = spaces(), ps = panes();
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
-    const list = sp.map((w, i) => {
+    return sp.map((w, i) => {
       const g = this.git[where(w, ps)] ?? null;
-      // Unnamed worktree spaces keep the branch label used before opening.
-      const label = g?.linked && !w.named && g.branch !== "(detached)" ? g.branch : w.name;
-      return { w: { ...w, name: label }, i, g };
+      const card = projectCard(w, ps, this.cards ?? []);
+      const name = card?.title || (g?.linked && !w.named && g.branch !== "(detached)" ? g.branch : w.name);
+      return { w: { ...w, name }, i, g, card, tree: null };
     });
-    const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
-    const nested = (r) => r.g?.linked && mains.has(r.g.repo);
-    const out = [];
-    const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
-    for (const r of list) {
-      if (nested(r)) continue;
-      out.push({ ...r, tree: null });
-      if (!r.g || r.g.linked || placed.has(r.g.repo)) continue;
-      placed.add(r.g.repo);
-      const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
-      kids.forEach((k, n) => out.push({ ...k, parent: r.w.id, tree: n === kids.length - 1 ? "└─" : "├─" }));
-    }
-    // Simulate the batch so later indexes include earlier moves. An attempted
-    // write can lose a sync conflict: allow the echo to settle before retrying.
-    const order = sp.map(w => w.id);
-    const target = out.map(r => r.w.id);
-    const key = JSON.stringify([order, target, machines()]);
-    if (order.every((id, i) => id === target[i])) {
-      this.ordering = null;
-    } else if (this.ordering?.key !== key || this.orderingDue(Date.now())) {
-      const moved = new Set();
-      this.ordering = { key, at: Date.now(), machines: [] };
-      for (let i = 0; i < out.length; i++) {
-        const from = order.indexOf(out[i].w.id);
-        if (from === i) continue;
-        run("space.move", { id: out[i].w.id, index: i + 1 });
-        moved.add(out[i].w.machine ?? null);
-        order.splice(i, 0, order.splice(from, 1)[0]);
-      }
-      this.ordering.machines = [...moved];
-    }
-    // Unopened checkouts are display-only rows: do not create terminals or reorder
-    // core spaces until the user opens one. Deduplicate against resolved checkout roots.
-    const result = [];
-    const added = new Set();
-    for (const r of out) {
-      result.push(r);
-      if (!r.g || added.has(r.g.repo)) continue;
-      added.add(r.g.repo);
-      const known = list.filter(k => k.g?.repo === r.g.repo);
-      for (const c of this.worktrees[r.g.repo] ?? []) {
-        if (known.some(k => k.g.top === c.path) || sp.some(w =>
-          (w.machine ?? null) === (r.w.machine ?? null) && place(w, ps) === c.path)) continue;
-        result.push({ unopened: true, checkout: c, parent: r.w.id, tree: true,
-          w: { id: `checkout:${r.g.repo}:${c.path}`, name: c.branch, machine: r.w.machine, active: false } });
-      }
-    }
-    return result;
   }
 
   // The rows, under a header per machine once one isn't this computer.
@@ -779,10 +757,9 @@ export default class Spaces extends View {
     return sheen;
   }
 
-  // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
+  // Only what's unusual, below the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
   // branch goes when the name already says it (a worktree is named after its branch),
-  // and master/main go: nearly every space is on one. When the row is full, it
-  // and the name both start from their text's width and give way in proportion.
+  // and master/main go: nearly every space is on one.
   gitTail(g, tree, name, t) {
     const raw = g.branch ?? "detached";
     const same = (a) => a.toLowerCase() === name.toLowerCase();
@@ -791,28 +768,24 @@ export default class Spaces extends View {
     const repo = tree || repoName(g.name) === repoName(name) ? "" : g.name;
     const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
     return h_flex()
-      .flex_auto()
-      .min_w(where ? SIDE_MIN : 0)
+      .w_full()
+      .min_w(0)
       .gap(5)
-      .justify_end()
       .items_center()
-      .text_size(tree ? 12 : 13.5)
+      .text_size(11.5)
       .text_color(t.dim)
       .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
-  row({ w, i, g, tree }, t, hasSiblings) {
+  row({ w, i, g, card, tree }, t, hasSiblings) {
     const [, , spaceBg, worktreeBg] = layerShades(t);
     const on = w.active || this.activeParent === w.id;
     const folded = Boolean((shared("zro.spaces.folded") ?? {})[w.id]);
     const childCount = this.childCounts?.get(w.id) ?? 0;
     const foldable = childCount > 0 || agents().some(a => a.space === w.id);
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
-    const colors = shared("space.colors") ?? {};
-    const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
     const removing = (shared("zro-worktree.remove-jobs") ?? []).some(job =>
       job.repo.top === g?.top && (job.on ?? null) === (w.machine ?? null));
     const removalError = (shared("zro-worktree.remove-errors") ?? {})[JSON.stringify([w.machine ?? null, g?.top])];
@@ -851,7 +824,7 @@ export default class Spaces extends View {
       .relative()
       .id(`space-${w.id}`)
       .px(8)
-      .h(rowHeight({ tree }))
+      .h(rowHeight({ g }))
       .flex_none()
       .justify_center()
       .rounded(8)
@@ -886,18 +859,17 @@ export default class Spaces extends View {
       .on_window_mouse_up("left", (_e, cx) => {
         if (this.pressed === w.id) { this.finishSpaceDrag(); cx.notify(); }
       })
-      .on_mouse_down("right", () => this.menu(w))
+      .on_mouse_down("right", () => this.menu(w, card))
       .child(
         h_flex()
           .gap(9)
           .items_center()
           .when(hasSiblings, el => el.child(svg("mods/zro-spaces/drag-handle.svg").size(14).flex_none()
             .text_color(t.dim).cursor_grab().tooltip("Drag to reorder space")))
-          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(12.5).font_bold().text_color("#ffffff").child([...w.name][0]?.toUpperCase() ?? "?")))
           .when(foldable, el => el.child(div().id(`space-fold-${w.id}`).size(18).flex_none()
             .flex().items_center().justify_center().rounded(4).cursor_pointer()
             .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
-            .tooltip(`${folded ? "Expand" : "Collapse"} ${childCount ? "worktrees and agents" : "agents"}`)
+            .tooltip(`${folded ? "Expand" : "Collapse"} agents`)
             .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); })
             .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.pressed = null; this.over = null; })
             .on_click((_e, cx) => {
@@ -908,27 +880,30 @@ export default class Spaces extends View {
               cx.notify();
             })
             .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))))
-          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_size(tree ? 18 : 20)
-            .text_color(t.foreground)
-            .on_mouse_down("left", (e, cx) => {
-              if (e.click_count !== 2) return;
-              cx.stop_propagation();
-              this.pressed = null; this.over = null;
-              run("space.rename", { id: w.id });
-            }).child(w.name))
-          .when(folded && childCount > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(String(childCount))))
-          .when(removing, el => el.child(div().flex_none().text_size(11).text_color(t.ansi1).child("Removing…")))
-          .when(Boolean(removalError), el => el.child(div().flex_none().text_size(11).text_color(t.blocked)
-            .tooltip(removalError).child("Removal failed")))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
-          .when(Boolean(g), el => el.child(button(`space-new-worktree-${w.id}`, "plus", "Open or create worktree", () =>
+          .child(v_flex().flex_1().min_w(0).gap(2)
+            .child(h_flex().min_w(0).gap(5).items_center()
+              .child(div().flex_1().min_w(0).truncate().text_size(tree ? 18 : 20)
+                .text_color(t.foreground)
+                .on_mouse_down("left", (e, cx) => {
+                  if (e.click_count !== 2) return;
+                  cx.stop_propagation();
+                  this.pressed = null; this.over = null;
+                  if (card) openOverlay({ mod: "zro-board-card", kind: "dialog", width: 620, height: 580, props: { card } });
+                  else run("space.rename", { id: w.id });
+                }).child(w.name))
+              .when(folded && childCount > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(String(childCount))))
+              .when(removing, el => el.child(div().flex_none().text_size(11).text_color(t.ansi1).child("Removing…")))
+              .when(Boolean(removalError), el => el.child(div().flex_none().text_size(11).text_color(t.blocked)
+                .tooltip(removalError).child("Removal failed"))))
+            .when(Boolean(g), el => el.child(this.gitTail(g, tree, w.name, t))))
+          .when(Boolean(g), el => el.child(button(`space-new-worktree-${w.id}`, "plus", "Open or create project", () =>
             openOverlay({ mod: "zro-worktree", kind: "dialog", width: 560, height: 480,
               props: { space: w.id, action: "open" } }))))
-          .child(button(`space-close-${w.id}`, "x", g?.linked ? "Remove worktree" : "Close space", close)),
+          .child(button(`space-close-${w.id}`, "x", g?.linked ? "Remove project" : "Close project space", close)),
       );
   }
 
-  compact({ w, i }, t) {
+  compact({ w, i, g, tree }, t) {
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
@@ -1031,6 +1006,9 @@ export default class Spaces extends View {
   agentRow(a, t, collapsed, indent, removing, group, hasSiblings) {
     const status = this.displayedAgentStatus(a.address, a.status === "error" ? "blocked" : a.status);
     const color = t[status] ?? t.dim;
+    const app = (a.app || a.program?.id || "").toLowerCase();
+    const agentBorder = app.includes("claude") ? "#D97757" : app.includes("codex") ? "#FFFFFF" : null;
+    const leftBorder = () => div().absolute().left(0).top(0).bottom(0).w(2).bg(agentBorder);
     const attention = status === "done" || status === "blocked";
     const showGradient = attention;
     const name = a.program?.name || a.template || "Agent";
@@ -1065,7 +1043,8 @@ export default class Spaces extends View {
       .when(status === "working", el => el.child(this.workingSheen(a.address)))
       .child(row.relative())
       .when(hasSiblings, el => el.child(svg("mods/zro-spaces/drag-handle.svg").size(9).absolute().left(2).top(2)
-        .text_color(t.dim).cursor_grab().tooltip("Drag to reorder agent"))), a, group, t, activate);
+        .text_color(t.dim).cursor_grab().tooltip("Drag to reorder agent")))
+      .when(Boolean(agentBorder), el => el.child(leftBorder())), a, group, t, activate);
     const known = typeof data?.hp === "number" && Number.isFinite(data.hp);
     const used = known ? Math.max(0, Math.min(100, 100 - data.hp)) : 0;
     const old = known && Date.now() / 1000 - data.updatedAt > 300;
@@ -1080,7 +1059,8 @@ export default class Spaces extends View {
       .child(row.relative())
       .child(v_flex().relative().px(8).pb(6)
         .child(div().id(`context-${a.address}`).w_full().h(5).rounded(3).bg(t.border).overflow_hidden().tooltip(description)
-          .when(known, el => el.child(div().h_full().w(`${used}%`).rounded(3).bg(t.accent))))), a, group, t, activate);
+          .when(known, el => el.child(div().h_full().w(`${used}%`).rounded(3).bg(t.accent)))))
+      .when(Boolean(agentBorder), el => el.child(leftBorder())), a, group, t, activate);
   }
 
   render() {
@@ -1109,7 +1089,7 @@ export default class Spaces extends View {
     return v_flex().size_full().min_h(0).bg(t.background).text_size(15)
       .child(h_flex().h(41).pl(16).pr(10).items_center().justify_between().text_size(13.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child("Spaces"))
+        .when(!collapsed, el => el.child("Projects"))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)

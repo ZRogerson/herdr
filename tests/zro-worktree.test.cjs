@@ -39,7 +39,7 @@ test('open existing checkout, attach existing branch, create from master, reject
  w.text='new-feature';events=[];assert.notEqual(await w.create(),'');assert.equal(events.length,0);assert.equal(git(repo,['rev-parse','master']),initial);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
-test('repository containers wrap open and unopened worktrees without moving Herdr spaces',()=>{
+test('worktree projects are independent spaces in Herdr order',()=>{
  const sp=[{id:'main',folder:'/repo',machine:null,tabs:[]},{id:'open',folder:'/trees/open',machine:null,tabs:[]}];
  const calls=[];
  const state={};
@@ -47,21 +47,41 @@ test('repository containers wrap open and unopened worktrees without moving Herd
  const s=new Spaces();s.shown=new Set(sp.map(w=>w.id));s.born={};
  const repo=JSON.stringify([null,'/repo/.git']);
  s.git={ [JSON.stringify([null,'/repo'])]:{repo,top:'/repo',linked:false},[JSON.stringify([null,'/trees/open'])]:{repo,top:'/trees/open',linked:true}};
- s.worktrees={[repo]:[{path:'/repo',branch:'master'},{path:'/trees/open',branch:'open'},{path:'/trees/closed',branch:'closed'},{path:'/trees/detached',branch:'(detached)'}]};
  s.git[JSON.stringify([null,'/trees/open'])].branch='feature/readable';
- const rows=s.ordered();assert.equal(rows.length,1);
- assert.equal(rows[0].container,true);
- assert.equal(rows[0].children.length,4);
- assert.equal(rows[0].children.find(r=>r.w.id==='open').w.name,'feature/readable');
+ const rows=s.ordered();assert.equal(rows.length,2);
+ assert.deepEqual(Array.from(rows,r=>r.w.id),['main','open']);
+ assert.equal(rows[1].w.name,'feature/readable');
  sp[1].named=true;sp[1].name='My custom label';
- assert.equal(s.ordered()[0].children.find(r=>r.w.id==='open').w.name,'My custom label');
- assert.deepEqual(Array.from(rows[0].children.filter(r=>r.unopened),r=>r.checkout.path),['/trees/closed','/trees/detached']);
+ assert.equal(s.ordered()[1].w.name,'My custom label');
  assert.equal(calls.length,0);
- state['zro.spaces.containers']={[repo]:{name:'Product',folder:'/repo',machine:null}};
- assert.equal(s.ordered()[0].name,'Product');
- state['zro.spaces.hidden']={[repo]:true};assert.equal(s.ordered().length,0);
- delete state['zro.spaces.hidden'];
- s.worktrees[repo]=s.worktrees[repo].filter(c=>c.branch!=='closed');assert.equal(s.ordered()[0].children.length,3);
+ sp.reverse();
+ assert.deepEqual(Array.from(s.ordered(),r=>r.w.id),['open','main']);
+ assert.equal(calls.length,0);
+});
+
+test('a project card names a space even when its checkout is in a second tab',()=>{
+ const sp=[{id:'project',name:'Old space name',machine:null,folder:'/repos/first',
+  tabs:[{id:'first'},{id:'second'}]}];
+ const panes=[{tab:'first',cwd:'/repos/first'},{tab:'second',cwd:'/trees/project'}];
+ const Spaces=load('mods/zro-spaces/main.js',{spaces:()=>sp,panes:()=>panes});
+ const panel=new Spaces();panel.shown=new Set(['project']);panel.born={};panel.git={};
+ panel.cards=[{id:'card',title:'Shared Project',machine:null,checkout:'/trees/project'}];
+ const rows=panel.ordered();
+ assert.equal(rows[0].w.name,'Shared Project');
+ assert.equal(rows[0].card.id,'card');
+});
+
+test('card titles sync to matching Herdr spaces without renaming the Herdr exception',()=>{
+ const sp=[
+  {id:'herdr',name:'Herdr',machine:null,folder:'/dev/herdr',tabs:[{id:'ui'}]},
+  {id:'project',name:'Old title',machine:null,folder:'/trees/project',tabs:[{id:'work'}]},
+ ];
+ const ps=[{tab:'ui',cwd:'/dev/herdr'},{tab:'work',cwd:'/trees/project'}];
+ const calls=[];
+ const Spaces=load('mods/zro-spaces/main.js',{spaces:()=>sp,panes:()=>ps,run:(...args)=>calls.push(args)});
+ const panel=new Spaces();panel.cards=[{id:'card',title:'Current title',machine:null,checkout:'/trees/project'}];
+ panel.syncProjectNames();
+ assert.equal(JSON.stringify(calls),JSON.stringify([['space.rename',{id:'project',name:'Current title'}]]));
 });
 
 test('agent ordering moves siblings and persists their display order',()=>{
