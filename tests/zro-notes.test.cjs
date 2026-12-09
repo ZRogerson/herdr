@@ -38,13 +38,30 @@ test('ordinary project folder gets one named note seeded from child worktrees', 
     await fs.mkdir(path.dirname(legacy), { recursive: true });
     await fs.writeFile(legacy, 'LG progress\n');
     const file = await notes.createProjectNote(project);
-    assert.equal(file, path.join(root, 'mods/zro-notes/projects/LG-and-Core.md'));
+    assert.equal(file, path.join(root, 'data/zro-notes/projects/LG-and-Core.md'));
     assert.equal(file, notes.projectNotePath(project));
     const body = await fs.readFile(file, 'utf8');
     assert.match(body, /## LG\n\nLG progress/);
     assert.equal(await fs.readFile(legacy, 'utf8'), 'LG progress\n');
     assert.equal(await notes.createProjectNote(project), file);
     assert.equal(await fs.readFile(file, 'utf8'), body);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('existing note is copied out of the mod folder before editing', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'zro-notes-migrate-'));
+  try {
+    const project = path.join(root, 'Existing');
+    await fs.mkdir(project);
+    const previous = path.join(root, 'mods/zro-notes/projects/Existing.md');
+    await fs.mkdir(path.dirname(previous), { recursive: true });
+    await fs.writeFile(previous, 'User notes\n');
+    const notes = await load(root);
+    const file = await notes.createProjectNote(project);
+    assert.equal(await fs.readFile(file, 'utf8'), 'User notes\n');
+    assert.equal(await fs.readFile(previous, 'utf8'), 'User notes\n');
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

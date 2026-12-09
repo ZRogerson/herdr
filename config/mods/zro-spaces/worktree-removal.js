@@ -53,7 +53,7 @@ function matchingSpaces(top, on, checkouts) {
 
 export async function removeWorktree(job) {
   const { repo, on, archive, summary, statusSnapshot, noteSnapshot, unpushed, dirty } = job;
-  const noteFile = job.noteFile || `${appHome()}/mods/zro-notes/projects/${repo.top.split("/").pop()}.md`;
+  const noteFile = job.noteFile || `${appHome()}/data/zro-notes/projects/${repo.top.split("/").pop()}.md`;
   const branch = await git(repo.top, ["symbolic-ref", "--quiet", "--short", "HEAD"], on);
   if (!branch.ok && branch.err) throw new Error(branch.err);
   const currentBranch = branch.ok ? branch.out : null;
@@ -82,7 +82,7 @@ export async function removeWorktree(job) {
       if (!deleted.ok) throw new Error(`Worktree removed, but local branch ${currentBranch} could not be deleted: ${deleted.err || "git branch failed"}`);
     }
     if (!job.noteShared && await readTextFile(noteFile) !== null) {
-      const trash = `${appHome()}/mods/zro-notes/projects/.trash`;
+      const trash = `${appHome()}/data/zro-notes/projects/.trash`;
       await fs.mkdir(trash, { recursive: true });
       const destination = `${trash}/${noteFile.split("/").pop().replace(/\.md$/, "")}-${Date.now()}.md`;
       const moved = await exec("python3", ["-c", "import os, sys; os.rename(sys.argv[1], sys.argv[2])", noteFile, destination]);

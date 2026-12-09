@@ -18,17 +18,17 @@ test('worktree note takes precedence over an empty parent project template', asy
   const source = fs.readFileSync(path.join(__dirname, '../config/mods/zro-worktree/main.js'), 'utf8')
     .replace(/^import .*;\n/gm, '').replace(/export default class (\w+)/, 'class $1').replace(/^export /gm, '');
   const files = new Map([
-    ['/app/mods/zro-notes/projects/fabric-studio.md', '# fabric-studio\n\n## Current state\n\n## Completed\n\n## Next steps\n'],
-    ['/app/mods/zro-notes/projects/zr-pr-flow.md', '# zr-pr-flow\n\nCompleted handoff test.\n'],
+    ['/app/data/zro-notes/projects/fabric-studio.md', '# fabric-studio\n\n## Current state\n\n## Completed\n\n## Next steps\n'],
+    ['/app/data/zro-notes/projects/zr-pr-flow.md', '# zr-pr-flow\n\nCompleted handoff test.\n'],
   ]);
   const context = vm.createContext({ View: class {}, appHome: () => '/app', readTextFile: async file => files.get(file) ?? null });
   vm.runInContext(`${source}\nglobalThis.resolve = resolveWorktreeNote;`, context);
   const worktree = '/worktrees/fabric-studio/zr-pr-flow';
-  assert.equal((await context.resolve(worktree)).file, '/app/mods/zro-notes/projects/zr-pr-flow.md');
-  files.delete('/app/mods/zro-notes/projects/zr-pr-flow.md');
-  assert.equal((await context.resolve(worktree)).file, '/app/mods/zro-notes/projects/zr-pr-flow.md');
-  files.set('/app/mods/zro-notes/projects/fabric-studio.md', '# fabric-studio\n\nCompleted shared work.\n');
-  assert.equal((await context.resolve(worktree)).file, '/app/mods/zro-notes/projects/fabric-studio.md');
+  assert.equal((await context.resolve(worktree)).file, '/app/data/zro-notes/projects/zr-pr-flow.md');
+  files.delete('/app/data/zro-notes/projects/zr-pr-flow.md');
+  assert.equal((await context.resolve(worktree)).file, '/app/data/zro-notes/projects/zr-pr-flow.md');
+  files.set('/app/data/zro-notes/projects/fabric-studio.md', '# fabric-studio\n\nCompleted shared work.\n');
+  assert.equal((await context.resolve(worktree)).file, '/app/data/zro-notes/projects/fabric-studio.md');
 });
 
 test('closing the final tab reviews a linked worktree, while other tabs close directly', async () => {
@@ -206,8 +206,8 @@ test('removal moves the note after Git cleanup without fs.rename', async () => {
   vm.runInContext(`${source}\nglobalThis.remove = removeWorktree;`, context);
   await context.remove({ repo: { top: '/repo/done', main: '/repo', branch: 'feature/done' },
     on: null, archive: false, statusSnapshot: '', noteSnapshot: 'Finished project note',
-    unpushed: [], dirty: false, noteFile: '/app/mods/zro-notes/projects/done.md' });
+    unpushed: [], dirty: false, noteFile: '/app/data/zro-notes/projects/done.md' });
   const move = calls.find(([command]) => command === 'python3');
-  assert.equal(move[1][2], '/app/mods/zro-notes/projects/done.md');
+  assert.equal(move[1][2], '/app/data/zro-notes/projects/done.md');
   assert.match(move[1][3], /\/projects\/\.trash\/done-\d+\.md$/);
 });

@@ -200,7 +200,7 @@ def process_project(details: dict) -> str:
     archive_directory()
     note_path = Path(details["note_path"]).resolve()
     projects = (Path(os.environ.get("HERDR_APP_HOME", "~/.config/herdr-app")).expanduser()
-                / "mods" / "zro-notes" / "projects").resolve()
+                / "data" / "zro-notes" / "projects").resolve()
     if note_path.parent != projects or note_path.suffix != ".md":
         raise ValueError("Only a Herdr project note can be archived")
     source = note_path.read_text(encoding="utf-8")

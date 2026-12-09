@@ -17,6 +17,11 @@ function removal(failRemove = false, archive = false, note = null) {
     run: (...args) => events.push(args),
     exec: async (cmd, args) => {
       if (cmd === 'python3') {
+        if (args[0] === '-c') {
+          moved.push([args[2], args[3]]);
+          actions.push('trash');
+          return { code: 0, stdout: '' };
+        }
         archives.push(args);
         actions.push('archive');
         return { code: 0, stdout: '/local/archive.md' };

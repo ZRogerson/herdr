@@ -45,7 +45,7 @@ navigation.
 The **Notes** button opens one Markdown note for the selected Herdr project
 folder, whether it is a worktree or contains several repositories. Notes are
 named for the project in the Git-ignored
-`config/mods/zro-notes/projects/` directory. Opening a project note carries
+`config/data/zro-notes/projects/` directory. Opening a project note carries
 forward content from matching older worktree notes in `config/data/worktree-notes/`;
 the originals remain as recovery copies. Agents use
 `config/mods/zro-notes/notes.py --project-dir <folder> read` and `path` to

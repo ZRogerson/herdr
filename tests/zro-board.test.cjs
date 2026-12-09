@@ -89,10 +89,10 @@ test('card editor uses the checkout project note', async () => {
   });
   vm.runInContext(`${source}\nglobalThis.notes = { projectNotePath, cardNote, saveCardNote };`, context);
   const card = { id: 'card', title: 'PR flow', checkout: '/worktrees/zr-pr-flow' };
-  assert.equal(context.notes.projectNotePath(card), '/app/mods/zro-notes/projects/zr-pr-flow.md');
+  assert.equal(context.notes.projectNotePath(card), '/app/data/zro-notes/projects/zr-pr-flow.md');
   assert.equal(await context.notes.cardNote(card), '# zr-pr-flow\n');
   await context.notes.saveCardNote(card, '# zr-pr-flow\nUpdated\n');
-  assert.equal(writes[0][0], '/app/mods/zro-notes/projects/zr-pr-flow.md');
+  assert.equal(writes[0][0], '/app/data/zro-notes/projects/zr-pr-flow.md');
 });
 
 test('drag targets account for horizontal scroll and UI zoom', () => {

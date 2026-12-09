@@ -9,7 +9,7 @@ height when the mod is absent.
 ## Data and configuration
 
 Card metadata lives in `config/mods/zro-board/data/cards.json`. Card notes are
-the project notes in `config/mods/zro-notes/projects/`; the board and the Notes
+the project notes in `config/data/zro-notes/projects/`; the board and the Notes
 panel edit the same file. These records are tracked with the mods and installed
 with the repo. The board imports existing linked worktree spaces as In progress
 cards when they have no matching card.

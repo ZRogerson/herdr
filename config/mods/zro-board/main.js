@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { checking, exec, layout, openOverlay, panes, run, setShared, shared, spaces, theme, settings } from "herdr";
+import { checking, exec, home, layout, openOverlay, panes, run, setShared, shared, spaces, theme, settings } from "herdr";
 import { boardConfig, changeCards, loadCards } from "./store.js";
 
 const stages = [
@@ -451,7 +451,7 @@ export default class ProjectBoard extends View {
               .when(stage === "backlog", el => el.child(div().id("board-new").size(22).rounded(5)
                 .flex().items_center().justify_center().bg(t.selected).text_size(16).text_color(t.accent)
                 .cursor_pointer().tooltip("New space").hover(el => el.bg(t.hover).text_color(t.foreground))
-                .on_click(() => run("space.new")).child("+"))))
+                .on_click(() => run("space.new", { name: "Name Me", folder: `${home()}/dev`, machine: "" })).child("+"))))
             .child(v_flex().flex_1().min_h(0).overflow_y_scroll().gap(7).p(7)
               .when(cards.length === 0, el => el.child(v_flex().py(18).gap(5).items_center()
                 .child(div().text_size(11).text_color(over ? t.accent : t.dim)

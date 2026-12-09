@@ -5,7 +5,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, notify, theme, keys, terminals, spaces, panes, exec } from "herdr";
+import { run, home, props, closeOverlay, openOverlay, notify, theme, keys, terminals, spaces, panes, exec } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {
@@ -78,7 +78,7 @@ function items(p, git) {
       ];
     default:
       return [
-        ["New space", "space.new", {}],
+        ["New space", "space.new", { name: "Name Me", folder: `${home()}/dev`, machine: "" }],
         ["Keybinds", "app.help", {}],
         ["Theme: graphite", "app.theme", { name: "graphite" }],
         ["Theme: ink", "app.theme", { name: "ink" }],

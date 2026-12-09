@@ -2,7 +2,8 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { appHome, readTextFile, writeTextFile } from "herdr";
 
-export const projectsDirectory = () => `${appHome()}/mods/zro-notes/projects`;
+export const projectsDirectory = () => `${appHome()}/data/zro-notes/projects`;
+const previousProjectsDirectory = () => `${appHome()}/mods/zro-notes/projects`;
 
 export function projectName(folder) {
   return path.basename(folder.replace(/\\/g, "/").replace(/\/+$/, ""));
@@ -13,6 +14,10 @@ export function projectNotePath(folder) {
     .replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
   if (!name || name === "." || name === "..") throw new Error("The project folder needs a name.");
   return `${projectsDirectory()}/${name}.md`;
+}
+
+function previousProjectNotePath(folder) {
+  return projectNotePath(folder).replace(projectsDirectory(), previousProjectsDirectory());
 }
 
 // Old notes were stored by worktree path. Read them once when creating the
@@ -30,6 +35,12 @@ export async function createProjectNote(folder) {
   const file = projectNotePath(folder);
   await fs.mkdir(projectsDirectory(), { recursive: true });
   if (await readTextFile(file) !== null) return file;
+  const previousProjectNote = await readTextFile(previousProjectNotePath(folder));
+  if (previousProjectNote !== null) {
+    try { await writeTextFile(file, previousProjectNote, null); }
+    catch (error) { if (await readTextFile(file) === null) throw error; }
+    return file;
+  }
   const previous = [];
   const direct = (await readTextFile(legacyNotePath(folder)))?.trim();
   if (direct) previous.push(direct);
@@ -39,7 +50,7 @@ export async function createProjectNote(folder) {
     if (!child.isDirectory()) continue;
     const root = path.join(folder, child.name);
     try { if (!(await fs.stat(path.join(root, ".git"))).isFile()) continue; } catch { continue; }
-    const old = ((await readTextFile(projectNotePath(root))) || (await readTextFile(legacyNotePath(root))))?.trim();
+    const old = ((await readTextFile(projectNotePath(root))) || (await readTextFile(previousProjectNotePath(root))) || (await readTextFile(legacyNotePath(root))))?.trim();
     if (old) previous.push(`## ${child.name}\n\n${old}`);
   }
   const content = previous.length

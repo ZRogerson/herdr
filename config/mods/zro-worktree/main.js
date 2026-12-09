@@ -6,7 +6,7 @@ import { v_flex, h_flex, InputState, Input, Scrollbar, Textarea, TextareaState }
 import { run, props, closeOverlay, shared, setShared, theme, spaces, panes, exec, home, appHome, readTextFile, writeTextFile } from "herdr";
 import * as fs from "fs/promises";
 
-const noteDirectory = () => `${appHome()}/mods/zro-notes/projects`;
+const noteDirectory = () => `${appHome()}/data/zro-notes/projects`;
 const archiveHook = () => `${appHome()}/mods/zro-notes/archive.py`;
 const archiveConfig = () => `${appHome()}/data/zro-notes.json`;
 const dateStamp = () => {

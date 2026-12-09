@@ -20,7 +20,11 @@ def project_note_path(folder: Path) -> Path:
     slug = re.sub(r"^-+|-+$", "", re.sub(r"[^\w.\-]+", "-", name, flags=re.UNICODE))
     if not slug or slug in (".", ".."):
         raise ValueError("The project folder needs a name")
-    return app_home() / "mods" / "zro-notes" / "projects" / f"{slug}.md"
+    return app_home() / "data" / "zro-notes" / "projects" / f"{slug}.md"
+
+
+def previous_project_note_path(folder: Path) -> Path:
+    return app_home() / "mods" / "zro-notes" / "projects" / project_note_path(folder).name
 
 
 def legacy_note_path(folder: Path) -> Path:
@@ -45,7 +49,7 @@ def project_folder(cwd: str, explicit: str | None) -> Path:
         )
         folder = Path(result.stdout.strip()).resolve() if result.returncode == 0 else Path(cwd).resolve()
         parent = folder.parent
-        if project_note_path(parent).exists():
+        if project_note_path(parent).exists() or previous_project_note_path(parent).exists():
             folder = parent
     if not folder.is_dir():
         raise ValueError(f"Project folder does not exist: {folder}")
@@ -57,6 +61,14 @@ def ensure_note(folder: Path) -> Path:
     file.parent.mkdir(parents=True, exist_ok=True)
     if file.exists():
         return file
+    previous_file = previous_project_note_path(folder)
+    if previous_file.exists():
+        try:
+            with file.open("x", encoding="utf-8") as note:
+                note.write(previous_file.read_text(encoding="utf-8"))
+        except FileExistsError:
+            pass
+        return file
     previous = []
     direct = legacy_note_path(folder)
     if direct.exists() and direct.read_text(encoding="utf-8").strip():
@@ -65,6 +77,8 @@ def ensure_note(folder: Path) -> Path:
         if not child.is_dir() or not (child / ".git").is_file():
             continue
         old = project_note_path(child)
+        if not old.exists():
+            old = previous_project_note_path(child)
         if not old.exists():
             old = legacy_note_path(child)
         if old.exists() and old.read_text(encoding="utf-8").strip():

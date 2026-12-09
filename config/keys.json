@@ -14,7 +14,7 @@
     "cmd-]": "agent.next",
     "cmd-[": "agent.prev",
     "cmd-shift-l": "layout.switch",
-    "cmd-n": "space.new",
+    "cmd-n": {"command": "space.new", "args": {"name": "Name Me", "folder": "/Users/zacrogerson/dev", "machine": ""}},
     "cmd-p": "mod.open:picker",
     "cmd-shift-p": "app.palette",
     "cmd-,": "app.settings",
