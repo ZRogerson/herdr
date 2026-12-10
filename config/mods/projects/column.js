@@ -12,7 +12,7 @@ export function renderKanbanColumn(state, t) {
   const { stage = "backlog", id = stage, label = LABELS[stage] ?? stage,
     cards = [], over = false, onNew = null, colors = {}, minWidth = 230,
     horizontal = false, collapsible = false, collapsed = false,
-    onToggle = null, attentionCount = 0, compactHeader = false,
+    onToggle = null, attentionCount = 0, cardCount = null, compactHeader = false,
     onDragMove = null } = state;
   const palette = columnColors(stage, t, colors);
   const c = { ...t, ...palette };
@@ -32,7 +32,7 @@ export function renderKanbanColumn(state, t) {
         .text_color(c.foreground).child(label))
       .when(!compactHeader, el => el.child(div().flex_none().px(6).py(2).rounded(4)
         .bg(c.raised).text_size(9).text_color(c.muted)
-        .child(String(cardElements.length))))
+        .child(String(cardCount ?? cardElements.length))))
       .when(collapsed && attentionCount > 0, el => el.child(div().flex_none()
         .min_w(18).h(18).px(4).rounded_full().flex().items_center().justify_center()
         .bg(c.accent).text_size(10).font_semibold().text_color(c.background)

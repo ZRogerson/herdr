@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
-import { appHome, closeOverlay, exec, openOverlay, props, setShared, shared, theme } from "herdr";
+import { appHome, closeOverlay, exec, openOverlay, props, run, setShared, shared, theme } from "herdr";
 import { cardNote, changeCards, saveCardNote, trashCardNote } from "./store.js";
 
 const branchName = title => title.toLowerCase().normalize("NFC")
@@ -23,8 +23,9 @@ export default class ProjectIdea extends View {
       this.repos.push({ name: this.card.repo.split("/").pop(), folder: this.card.repo,
         machine: this.card.machine ?? null });
     }
-    this.repoIndex = Math.max(0, this.repos.findIndex(repo =>
-      repo.folder === this.card?.repo && repo.machine === (this.card?.machine ?? null)));
+    const matchingRepo = this.repos.findIndex(repo =>
+      repo.folder === this.card?.repo && repo.machine === (this.card?.machine ?? null));
+    this.repoIndex = this.card?.fromSpace ? matchingRepo : Math.max(0, matchingRepo);
     this.repoOpen = false;
     this.title = InputState.new({ value: this.card?.title ?? "", placeholder: "Project title" });
     this.branch = InputState.new({ value: this.card?.branch ?? "", placeholder: "Branch name" });
@@ -58,7 +59,8 @@ export default class ProjectIdea extends View {
         this.notes.set_value(await cardNote(this.card));
         this.loadingNotes = false;
         if (this.revision > 0) this.scheduleSave(cx);
-        else this.status = "Saved";
+        else if (this.card.fromSpace) this.status = "Choose project details to save this space.";
+        else { this.lastSaved = JSON.stringify(this.snapshot()); this.status = "Saved"; }
       } catch (error) { this.error = String(error); }
       cx.notify();
     });
@@ -66,12 +68,13 @@ export default class ProjectIdea extends View {
   }
 
   editable() {
-    return !this.card || (["idea", "backlog"].includes(this.card.stage) && !this.card.checkout);
+    return !this.card || this.card.fromSpace
+      || (["idea", "backlog"].includes(this.card.stage) && !this.card.checkout);
   }
 
   snapshot() {
     const editable = this.editable();
-    const repo = editable ? (this.repos[this.repoIndex] ?? this.card) : this.card;
+    const repo = editable ? (this.repos[this.repoIndex] ?? (this.card?.fromSpace ? null : this.card)) : this.card;
     return {
       title: this.title.value().trim(),
       branch: editable ? this.branch.value().trim() : this.card.branch,
@@ -104,13 +107,14 @@ export default class ProjectIdea extends View {
     this.queue = this.queue.catch(() => {}).then(async () => {
       const updatedCards = await changeCards(cards => {
         const current = cards.find(card => card.id === this.id);
-        if (this.card && !current) throw new Error("This card was deleted.");
+        if (this.card && !current && !this.card.fromSpace) throw new Error("This card was deleted.");
         const mutable = !current || (["idea", "backlog"].includes(current.stage) && !current.checkout);
         const updated = { ...(current ?? {}), id: this.id, title: snapshot.title,
           branch: mutable ? snapshot.branch : current.branch,
           repo: mutable ? snapshot.repo : current.repo,
           machine: mutable ? snapshot.machine : current.machine,
-          stage: current?.stage ?? "backlog", updatedAt: Date.now() };
+          spaceId: current?.spaceId ?? this.card?.spaceId,
+          stage: current?.stage ?? this.card?.stage ?? "backlog", updatedAt: Date.now() };
         return cards.some(card => card.id === this.id)
           ? cards.map(card => card.id === this.id ? updated : card)
           : [...cards, updated];
@@ -157,17 +161,20 @@ export default class ProjectIdea extends View {
             JSON.stringify({ title: card.title, repo: card.repo, branch: card.branch, note })]);
           if (result.code !== 0) throw new Error((result.stderr || result.stdout).trim() || "Could not archive project card.");
         }
-        let deleted = false;
-        await changeCards(cards => {
-          deleted = false;
-          return cards.filter(current => {
-            if (current.id !== card.id) return true;
-            if (current.checkout) return true;
-            deleted = true;
-            return false;
+        if (!card.fromSpace) {
+          let deleted = false;
+          await changeCards(cards => {
+            deleted = false;
+            return cards.filter(current => {
+              if (current.id !== card.id) return true;
+              if (current.checkout) return true;
+              deleted = true;
+              return false;
+            });
           });
-        });
-        if (!deleted) throw new Error("This project changed. Reopen it before deleting.");
+          if (!deleted) throw new Error("This project changed. Reopen it before deleting.");
+        }
+        if (card.spaceId) run("space.close", { id: card.spaceId, confirmed: true });
         setShared("projects.changed", Date.now());
         await trashCardNote(card);
         closeOverlay(props().overlay);
@@ -194,7 +201,9 @@ export default class ProjectIdea extends View {
       .child(div().text_size(16).font_semibold().text_color(t.foreground).child(`Close project · ${card.title}`))
       .child(div().text_color(t.muted).child(card.checkout
         ? `Will remove worktree ${card.checkout}, its local branch, matching spaces, and this card.`
-        : `Will remove this card and move its project note to local trash.`))
+        : card.spaceId
+          ? "Will close this space and its terminals, remove any saved card, and move its project note to local trash."
+          : "Will remove this card and move its project note to local trash."))
       .child(h_flex().gap(8)
         .child(choice("delete-archive", "Archive", "Save project note to the configured archive", this.deleteArchive, true))
         .child(choice("delete-discard", "Discard", "Skip archive", !this.deleteArchive, false)))
@@ -213,7 +222,7 @@ export default class ProjectIdea extends View {
     const selected = locked
       ? { name: this.card.repo?.split("/").pop(), machine: this.card.machine }
       : this.repos[this.repoIndex] ?? (this.card
-        ? { name: this.card.repo?.split("/").pop(), machine: this.card.machine } : null);
+        && this.card.repo ? { name: this.card.repo.split("/").pop(), machine: this.card.machine } : null);
     const button = (id, label, action, primary = false) => div().id(id).px(11).py(7).rounded(6)
       .bg(primary ? t.selected : t.raised).text_color(primary ? t.accent : t.foreground)
       .font_semibold().cursor_pointer().hover(el => el.bg(t.hover).text_color(t.foreground))

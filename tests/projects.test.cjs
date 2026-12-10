@@ -108,8 +108,11 @@ test('cards in each column sort by card edits and agent activity', () => {
   assert.deepEqual(cards.map(card => card.id), ['older', 'edited', 'agent', 'unknown']);
 });
 
-test('an agent exit moves its project to the top and keeps the dead state visible', () => {
-  const { observedAgents, sortCardsByRecentActivity } = projects();
+test('an agent exit moves its project to the top without leaving an agent row', () => {
+  const { panel, observedAgents, sortCardsByRecentActivity } = projects({
+    renderKanbanCard: state => state,
+    cardFolded: () => false,
+  });
   const seen = new Map();
   const live = { address: 't1', space: 's1', status: 'working', since: 100 };
   observedAgents(seen, [live]);
@@ -118,6 +121,9 @@ test('an agent exit moves its project to the top and keeps the dead state visibl
   assert.ok(departed[0].since > 100);
   const cards = [{ id: 'edited', updatedAt: 300 }, { id: 'departed', spaceId: 's1' }];
   assert.equal(sortCardsByRecentActivity(cards, departed)[0].id, 'departed');
+  panel.renderAgent = agent => agent.address;
+  assert.deepEqual(Array.from(panel.renderCard(cards[1], {}, false, false, [live], {}).agentRows), ['t1']);
+  assert.deepEqual(Array.from(panel.renderCard(cards[1], {}, false, false, departed, {}).agentRows), []);
   assert.equal(observedAgents(seen, [])[0].since, departed[0].since);
 });
 
@@ -135,6 +141,20 @@ test('folded card and column attention counts include Done and Blocked agents', 
   assert.equal(hiddenAgentAttentionCount({ ...card, spaceStatus: 'done' }, []), 1);
   assert.equal(cardNeedsAttention({ id: 'c2', pr: { attention: true } }, []), true);
   assert.equal(cardNeedsAttention({ id: 'c3', spaceId: 's3' }, agents), false);
+});
+
+test('collapsed Projects columns skip offscreen cards and keep attention counts', () => {
+  const { panel } = projects({ renderKanbanColumn: state => state });
+  panel.position = 'collapsed';
+  const cards = [
+    { id: 'needs-review', stage: 'review', pr: { attention: true } },
+    { id: 'quiet', stage: 'review' },
+  ];
+  const column = panel.renderColumn('review', cards, [], true, true, {});
+  assert.equal(column.collapsed, true);
+  assert.equal(column.cardCount, 2);
+  assert.equal(column.attentionCount, 1);
+  assert.deepEqual(Array.from(column.cards), []);
 });
 
 test('Projects saves a stage change for a previously unmatched space', async () => {
@@ -251,6 +271,39 @@ test('unchanged PR polls do not rewrite project records', async () => {
   assert.ok(panel.lastPrChecks.get('card') > 0);
 });
 
+test('selecting a project only focuses an available checkout', async () => {
+  const commands = [];
+  const pending = [];
+  let redraws = 0;
+  let checkoutExists = false;
+  const { panel } = projects({
+    panes: () => [], spaces: () => [],
+    exec: async () => ({ code: checkoutExists ? 0 : 1 }),
+    run: (...args) => commands.push(args),
+  });
+  const card = { id: 'missing', title: 'Project', checkout: '/missing/project', machine: null };
+  const cx = { spawn: task => pending.push(task()), notify: () => { redraws++; } };
+  panel.select(card, cx);
+  await Promise.all(pending);
+  assert.deepEqual(commands, []);
+  assert.equal(panel.message, 'Checkout no longer exists for Project.');
+  assert.equal(redraws, 1);
+
+  checkoutExists = true;
+  panel.select(card, cx);
+  await Promise.all(pending);
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0][0], 'space.new');
+  assert.equal(commands[0][1].folder, card.checkout);
+
+  panel.select({ ...card, spaceId: 'live-space' }, cx);
+  assert.equal(commands[1][0], 'space.select');
+  assert.equal(commands[1][1].id, 'live-space');
+
+  panel.select({ id: 'idea' }, cx);
+  assert.equal(commands.length, 2);
+});
+
 test('the project editor uses the checkout project note', async () => {
   const source = moduleSource('projects/store.js').replace(/^export /gm, '');
   const writes = [];
@@ -266,6 +319,31 @@ test('the project editor uses the checkout project note', async () => {
   assert.equal(writes[0][0], '/app/data/zro-notes/projects/zr-pr-flow.md');
 });
 
+test('editing an unsaved space creates a linked project card', async () => {
+  let stored = [];
+  const idea = editor({
+    changeCards: async change => { stored = change(stored); return stored; },
+    saveCardNote: async () => {},
+    setShared: () => {},
+  });
+  idea.card = { id: 'space-s1', spaceId: 's1', stage: 'in_progress', fromSpace: true };
+  idea.id = idea.card.id;
+  idea.repos = [{ folder: '/repo', machine: null }];
+  idea.repoIndex = 0;
+  idea.title = { value: () => 'Project' };
+  idea.branch = { value: () => 'main' };
+  idea.notes = { value: () => 'Details' };
+  idea.loadingNotes = false;
+  idea.lastSaved = null;
+  idea.revision = 0;
+  idea.queue = Promise.resolve();
+  assert.equal(idea.editable(), true);
+  assert.equal(await idea.persist(), true);
+  assert.equal(stored[0].spaceId, 's1');
+  assert.equal(stored[0].stage, 'in_progress');
+  assert.equal(stored[0].repo, '/repo');
+});
+
 test('the project editor closes checkouts through the worktree dialog', () => {
   const opened = [];
   const card = editor({ props: () => ({ overlay: 'delete' }), closeOverlay() {},
@@ -274,6 +352,40 @@ test('the project editor closes checkouts through the worktree dialog', () => {
   card.confirmDelete({});
   assert.equal(opened[0].mod, 'zro-worktree');
   assert.equal(opened[0].props.cardId, 'card');
+});
+
+test('Close routes checkout and non-checkout cards to their archive flows', () => {
+  const opened = [];
+  const context = vm.createContext({ openOverlay: overlay => opened.push(overlay) });
+  vm.runInContext(moduleSource('projects/close.js'), context);
+  context.openProjectClose({ id: 'worktree', checkout: '/repo/worktree' });
+  context.openProjectClose({ id: 'idea', title: 'Idea' });
+  assert.equal(opened[0].mod, 'zro-worktree');
+  assert.equal(opened[0].props.action, 'remove');
+  assert.equal(opened[1].mod, 'projects');
+  assert.equal(opened[1].props.deleteCard.id, 'idea');
+});
+
+test('closing an unsaved space card removes its space after the archive choice', async () => {
+  const commands = [];
+  const pending = [];
+  const card = editor({
+    props: () => ({ overlay: 'close-dialog' }),
+    run: (...args) => commands.push(args),
+    changeCards: () => { throw new Error('Unsaved space must not edit saved cards'); },
+    trashCardNote: async () => {},
+    setShared: () => {},
+    closeOverlay: () => {},
+  });
+  card.deleteCard = { id: 'space-s1', title: 'Space', spaceId: 's1', fromSpace: true };
+  card.deleteArchive = false;
+  card.confirmDelete({ spawn: task => pending.push(task()), notify: () => {} });
+  await Promise.all(pending);
+  assert.equal(card.error, undefined);
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0][0], 'space.close');
+  assert.equal(commands[0][1].id, 's1');
+  assert.equal(commands[0][1].confirmed, true);
 });
 
 test('archiving a project card preserves its note', () => {

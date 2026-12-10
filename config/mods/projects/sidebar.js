@@ -8,6 +8,7 @@ import { appHome, home, checking, agents, terminals, focused, setAgentOrder, spa
 import { removeWorktree } from "./worktree-removal.js";
 import { renderKanbanCard } from "./card.js";
 import { renderAgentBar } from "./agent-bar.js";
+import { openProjectClose } from "./close.js";
 import { columnColors } from "./colors.js";
 import { cardFolded, toggleCardFold, attentionAcknowledged, acknowledgeAttention } from "./ui-state.js";
 
@@ -545,6 +546,7 @@ export default class Spaces extends View {
       const card = {
         ...saved,
         id: saved?.id ?? `space-${r.w.id}`,
+        fromSpace: !saved,
         title: r.w.name,
         stage: "in_progress",
         spaceId: r.w.id,
@@ -561,10 +563,9 @@ export default class Spaces extends View {
       const actions = {
         select: () => run("space.select", { id: r.w.id }),
         rename: () => run("space.rename", { id: r.w.id }),
-        edit: () => saved && openOverlay({ mod: "projects", kind: "dialog",
-          width: 620, height: 580, props: { view: "editor", card: saved } }),
-        delete: () => saved && openOverlay({ mod: "projects", kind: "dialog",
-          width: 520, height: 280, props: { view: "editor", deleteCard: saved } }),
+        edit: () => openOverlay({ mod: "projects", kind: "dialog", width: 620,
+          height: 580, props: { view: "editor", card, repos: shared("projects.repos") ?? [] } }),
+        close: () => openProjectClose(card),
         fold: () => toggleCardFold(card),
         dragStart: (_event, cx) => {
           this.pressed = r.w.id;

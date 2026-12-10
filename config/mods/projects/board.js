@@ -7,6 +7,7 @@ import {
 import { renderKanbanColumn } from "./column.js";
 import { renderKanbanCard } from "./card.js";
 import { renderAgentBar } from "./agent-bar.js";
+import { openProjectClose } from "./close.js";
 import { columnColors } from "./colors.js";
 import { cardFolded, toggleCardFold, attentionAcknowledged, acknowledgeAttention } from "./ui-state.js";
 import { boardConfig, changeCards, loadCards } from "./store.js";
@@ -434,7 +435,8 @@ export default class Projects extends View {
       props: { view: "editor", card, repos: shared("projects.repos") ?? [] } });
   }
 
-  selectCheckout(checkout, machine) {
+  selectCheckout(card, cx) {
+    const { checkout, machine } = card;
     const allPanes = panes();
     const space = spaces().find(space => (space.machine ?? null) === (machine ?? null)
       && (() => {
@@ -445,13 +447,24 @@ export default class Projects extends View {
           || normalized(folder)?.startsWith(`${normalized(checkout)}/`));
       })());
     if (space) run("space.select", { id: space.id });
-    else run("space.new", { folder: checkout, machine: machine ?? "" });
+    else cx.spawn(async () => {
+      try {
+        const result = await exec("test", ["-d", checkout], { on: machine ?? null, timeout: 10000 });
+        if (result.code === 0) run("space.new", { folder: checkout, machine: machine ?? "" });
+        else {
+          this.message = `Checkout no longer exists for ${card.title}.`;
+          cx.notify();
+        }
+      } catch (error) {
+        this.message = errorText(error);
+        cx.notify();
+      }
+    });
   }
 
-  select(card) {
-    if (card.checkout) this.selectCheckout(card.checkout, card.machine);
-    else if (card.spaceId) run("space.select", { id: card.spaceId });
-    else this.edit(card);
+  select(card, cx) {
+    if (card.spaceId) run("space.select", { id: card.spaceId });
+    else if (card.checkout) this.selectCheckout(card, cx);
   }
 
   start(card, cx) {
@@ -483,7 +496,7 @@ export default class Projects extends View {
   }
 
   renderCard(card, colors, cardCompact, agentCompact, allAgents, t) {
-    const members = card.spaceId ? allAgents.filter(agent => agent.space === card.spaceId) : [];
+    const members = card.spaceId ? allAgents.filter(agent => agent.space === card.spaceId && !agent.dead) : [];
     const agentRows = members.map(agent => this.renderAgent(agent, agentCompact, t));
     const attentionCount = hiddenAgentAttentionCount(card, allAgents);
     return renderKanbanCard({
@@ -491,15 +504,11 @@ export default class Projects extends View {
       dragging: this.draggedCard?.id === card.id,
       folded: cardFolded(card),
       actions: {
-        select: () => this.select(card),
+        select: card.checkout || card.spaceId ? cx => this.select(card, cx) : null,
         edit: () => this.edit(card),
-        rename: () => run("space.rename", { id: card.spaceId }),
-        delete: () => openOverlay({ mod: "projects", kind: "dialog", width: 520,
-          height: 280, props: { view: "editor", deleteCard: card } }),
+        rename: card.spaceId ? () => run("space.rename", { id: card.spaceId }) : null,
         start: cx => this.start(card, cx),
-        close: () => openOverlay({ mod: "zro-worktree", kind: "dialog", width: 620,
-          height: 720, props: { folder: card.checkout, machine: card.machine,
-            action: "remove", cardId: card.id } }),
+        close: () => openProjectClose(card),
         fold: () => toggleCardFold(card),
         dragStart: (event, cx) => this.startCardDrag(card, event, cx),
       },
@@ -508,11 +517,14 @@ export default class Projects extends View {
 
   renderColumn(stage, cards, allAgents, cardCompact, agentCompact, t) {
     const stageCards = cards.filter(card => (card.stage === "idea" ? "backlog" : card.stage) === stage);
+    const collapsed = this.position === "collapsed";
     return renderKanbanColumn({
       stage, id: stage, minWidth: 230, horizontal: true,
+      collapsed, cardCount: stageCards.length,
+      attentionCount: collapsed ? stageCards.filter(card => cardNeedsAttention(card, allAgents)).length : 0,
       over: this.dragOver === stage,
       onDragMove: (event, cx) => this.trackColumn(stage, event, cx),
-      cards: colors => stageCards.map(card => this.renderCard(
+      cards: collapsed ? [] : colors => stageCards.map(card => this.renderCard(
         card, colors, cardCompact, agentCompact, allAgents, t)),
       onNew: () => run("space.new", { name: "Name Me", folder: `${home()}/dev`, machine: "" }),
     }, t);
@@ -524,7 +536,7 @@ export default class Projects extends View {
     const width = Math.max(180, Math.min(this.cardWidths[card.id] ?? 260, 340));
     const x = Math.max(0, Math.min(this.dragPointer.x + 12, this.panelWidth - width));
     const y = Math.max(0, this.dragPointer.y + 12);
-    const members = card.spaceId ? allAgents.filter(agent => agent.space === card.spaceId) : [];
+    const members = card.spaceId ? allAgents.filter(agent => agent.space === card.spaceId && !agent.dead) : [];
     const agentRows = members.map(agent => {
       const name = (shared("zro.agent.names") ?? {})[agent.address]
         || agent.title || agent.name || agent.program?.name || agent.address;
