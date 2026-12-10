@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, notify, exec, theme, window, shared, setShared, layout, settings } from "herdr";
+import { spaces, panes, run, openOverlay, notify, exec, theme, window, shared, layout, settings } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -92,13 +92,9 @@ export default class Tabs extends View {
     if (space.id !== this.space) {
       const first = this.space === undefined;
       this.space = space.id; this.pending = null;
-      const boardSwitch = shared("zro-board.panel-switch");
-      const keepPanel = boardSwitch?.space === space.id && enabled.includes(boardSwitch.panel)
-        && Date.now() - boardSwitch.at < 5000;
-      if (keepPanel) setShared("zro-board.panel-switch", null);
-      if (!(first && !(space.id in this.panels)) || keepPanel) {
+      if (!(first && !(space.id in this.panels))) {
         const stored = this.panels[space.id] ?? null;
-        const want = keepPanel ? boardSwitch.panel : enabled.includes(stored) ? stored : null;
+        const want = enabled.includes(stored) ? stored : null;
         if (want !== now) {
           this.pending = { want, until: Date.now() + 1000 };
           if (want) { run("layout.select", { stack: "panel-body", child: want }); run("layout.show", { id: "panel" }); }

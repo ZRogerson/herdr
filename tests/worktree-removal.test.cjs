@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 function removal(failRemove = false, archive = false, note = null) {
   const commands = [], events = [], archives = [], moved = [], actions = [];
-  const source = fs.readFileSync(path.join(__dirname, '../config/mods/zro-spaces/worktree-removal.js'), 'utf8')
+  const source = fs.readFileSync(path.join(__dirname, '../config/mods/projects/worktree-removal.js'), 'utf8')
     .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
   const context = vm.createContext({
     appHome: () => '/app',

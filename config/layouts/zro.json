@@ -29,7 +29,8 @@
               "id": "spaces",
               "type": "block",
               "content": {
-                "mod": "zro-spaces"
+                "mod": "projects",
+                "props": { "view": "sidebar" }
               },
               "size": {
                 "weight": 1
@@ -78,57 +79,41 @@
         {
           "id": "work-body",
           "type": "row",
+          "size": {
+            "weight": 1
+          },
           "children": [
             {
-              "id": "main-stack",
-              "type": "column",
-              "resizable": false,
-              "gap": 8,
-              "children": [
-                {
-                  "id": "main",
-                  "type": "block",
-                  "size": {
-                    "weight": 2
+              "id": "main",
+              "type": "block",
+              "size": {
+                "weight": 2
+              },
+              "content": {
+                "tab": "active",
+                "pane": {
+                  "header": {
+                    "content": {
+                      "mod": "better-changes"
+                    },
+                    "reveal": "always",
+                    "height": 30,
+                    "position": "top"
                   },
-                  "content": {
-                    "tab": "active",
-                    "pane": {
-                      "header": {
-                        "content": {
-                          "mod": "better-changes"
-                        },
-                        "reveal": "always",
-                        "height": 30,
-                        "position": "top"
-                      },
-                      "background": "background",
-                      "border": {
-                        "width": 1,
-                        "color": "border"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "accent"
-                      },
-                      "radius": 4,
-                      "gap": 8,
-                      "lone": true
-                    }
-                  }
-                },
-                {
-                  "id": "blank",
-                  "type": "block",
-                  "hidden": true,
-                  "size": {
-                    "weight": 1
+                  "background": "background",
+                  "border": {
+                    "width": 1,
+                    "color": "border"
                   },
-                  "content": {
-                    "mod": "zro-board"
-                  }
+                  "focus": {
+                    "width": 1,
+                    "color": "accent"
+                  },
+                  "radius": 4,
+                  "gap": 8,
+                  "lone": true
                 }
-              ]
+              }
             },
             {
               "id": "panel",
@@ -175,6 +160,18 @@
           "gap": 8
         },
         {
+          "id": "projects",
+          "type": "block",
+          "content": {
+            "mod": "projects"
+          },
+          "size": {
+            "weight": 3
+          },
+          "min": 80,
+          "background": "chrome"
+        },
+        {
           "id": "status",
           "type": "block",
           "content": {
@@ -185,7 +182,7 @@
           }
         }
       ],
-      "resizable": false
+      "resizable": true
     }
   ],
   "background": "canvas",

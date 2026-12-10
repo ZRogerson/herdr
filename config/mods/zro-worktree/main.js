@@ -246,7 +246,7 @@ export default class Worktree extends View {
             const archiveOptions = archiveSettings ? JSON.parse(archiveSettings) : {};
             this.archiveDirectory = archiveOptions.archive_dir || archiveOptions.obsidian_projects_dir || "";
             this.archiveEnabled = Boolean(this.archiveDirectory);
-            const cardsText = await readTextFile(`${appHome()}/mods/zro-board/data/cards.json`);
+            const cardsText = await readTextFile(`${appHome()}/mods/projects/data/cards.json`);
             const cards = cardsText ? JSON.parse(cardsText) : [];
             this.boardCardId = props()?.cardId || (Array.isArray(cards) ? cards.find(card =>
               card.checkout === repo.top && (card.machine ?? null) === (this.on ?? null))?.id : null);
@@ -418,7 +418,7 @@ export default class Worktree extends View {
     const p = props();
     await createNote(path);
     await moveCardNote(p.cardId, path);
-    if (p.cardId) setShared("zro-board.worktree-created", { cardId: p.cardId, path, at: Date.now() });
+    if (p.cardId) setShared("projects.worktree-created", { cardId: p.cardId, path, at: Date.now() });
     this.close();
     // Leave spaces unnamed so they follow the checkout folder and nest under the repo.
     run("space.new", { folder: path, machine: this.on ?? "", tab: p.tab, argv: p.argv });
@@ -432,7 +432,7 @@ export default class Worktree extends View {
 
   open(c) {
     if (!c) return;
-    if (props()?.cardId) setShared("zro-board.worktree-created", { cardId: props().cardId, path: c.path, at: Date.now() });
+    if (props()?.cardId) setShared("projects.worktree-created", { cardId: props().cardId, path: c.path, at: Date.now() });
     this.close();
     const s = spaceOf(c.path, this.list, this.on, spaces(), panes());
     if (s) run("space.select", { id: s.id });

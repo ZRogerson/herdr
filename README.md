@@ -9,7 +9,7 @@ Edits under `config/` affect the live app.
 | `config/layouts/zro.json` and `zro.svg` | zro layout and preview |
 | `config/themes/zro-grid.json` | Zro Grid theme |
 | `config/mods/` | Supporting mods and their assets |
-| `config/mods/zro-board/data/` | Versioned Kanban cards and idea notes |
+| `config/mods/projects/data/cards.json` | Versioned project cards and workflow stages |
 | `config/keys.json` and `config/settings.json` | Shortcuts and app preferences |
 
 Herdr writes local state, bundled defaults, and program icons into this
@@ -20,13 +20,13 @@ assets can be added with ordinary `git add`.
 ## Projects and worktrees
 
 Each Herdr space is a project, with tabs and agents for its active work. The
-Kanban board stores the same projects as cards and tracks their workflow stage.
-The Herdr UI workspace is the exception. Card titles are shown in the spaces
-sidebar, while repository and branch details appear as subtext. The board and
-its card editor live in `config/mods/zro-board/` and
-`config/mods/zro-board-card/`; cards and idea notes are versioned in
-`config/mods/zro-board/data/`. Board columns have minimum widths and scroll
-horizontally when the available width is smaller than the five columns.
+Projects board stores the same projects as cards and tracks their workflow stage.
+The Herdr UI workspace is the exception. The sidebar shows projects in progress,
+with repository and branch details as subtext. The board, sidebar, editor,
+columns, cards, and agent bars live in `config/mods/projects/`. Cards are
+versioned in `config/mods/projects/data/cards.json`; notes stay local under
+`config/data/zro-notes/projects/`. The four columns scroll horizontally when
+space is narrow.
 
 The project menu can open or create a Git worktree for another project space.
 Enter an exact branch name to open an existing checkout, create a checkout for
@@ -99,11 +99,11 @@ projects and contributors.
 | `drover-open` | [Drover Open contributors](config/mods/drover-open/NOTICE) |
 | `drover-viewer` | [Drover Viewer contributors](config/mods/drover-viewer/NOTICE) |
 | `agent-name-prompt` | Adapted from the [Herdr](https://github.com/herdrdev/herdr-app) Prompt mod |
-| `zro-menu` / `master-menu` (legacy) | Adapted from Herdr’s Menu mod |
-| `zro-new-menu` / `master-new-menu` (legacy) | Adapted from Herdr’s New Menu mod |
-| `zro-tabs` / `master-tabs` (legacy) | Adapted from Herdr’s Tabs mod |
-| `zro-worktree` / `master-worktree` (legacy) | Adapted from Herdr’s Worktree mod |
-| `zro-spaces` | Adapted from Herdr’s Spaces mod |
+| `zro-menu` | Adapted from Herdr’s Menu mod |
+| `zro-new-menu` | Adapted from Herdr’s New Menu mod |
+| `zro-tabs` | Adapted from Herdr’s Tabs mod |
+| `zro-worktree` | Adapted from Herdr’s Worktree mod |
+| `projects` | Board, sidebar, and editor; sidebar adapted from Herdr’s Spaces mod |
 | `agent-name-menu` | Setup-specific menu for agent names |
 
 The Drover notices also credit the icon projects whose assets they use.

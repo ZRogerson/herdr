@@ -84,7 +84,7 @@ test('linked worktree menu offers removal without a space-close action', async (
   assert.equal(calls.length, 0);
 });
 
-test('linked project menu edits the Kanban card', () => {
+test('linked project menu opens the Projects editor', () => {
   const card = { id: 'project-card', title: 'Shared Project' };
   const overlays = [], calls = [];
   const Menu = load('zro-menu/main.js', {
@@ -95,7 +95,8 @@ test('linked project menu edits the Kanban card', () => {
   const menu = new Menu();
   menu.git = null;
   menu.choose(0, {});
-  assert.equal(overlays[0].mod, 'zro-board-card');
+  assert.equal(overlays[0].mod, 'projects');
+  assert.equal(overlays[0].props.view, 'editor');
   assert.equal(overlays[0].props.card.id, card.id);
   assert.equal(calls.length, 0);
 });
@@ -152,7 +153,7 @@ test('unchecked note processing skips summary generation and archive', () => {
 test('Spaces keeps the failed checkout and reports the reason', async () => {
   const job = { id: 'job', repo: { top: '/repo/storybook', main: '/repo', branch: 'storybook' }, on: null };
   const state = { 'zro-worktree.remove-jobs': [job] }, notices = [], pending = [];
-  const Spaces = load('zro-spaces/main.js', {
+  const Spaces = load('projects/sidebar.js', {
     shared: key => state[key], setShared: (key, value) => { state[key] = value; },
     removeWorktree: async () => { throw new Error('Git refused to remove the checkout'); },
     notify: value => notices.push(value),
@@ -170,7 +171,7 @@ test('Spaces keeps the failed checkout and reports the reason', async () => {
 test('successful project removal refreshes repo status in the Spaces panel', () => {
   const removed = { top: '/repo/storybook', main: '/repo', on: null, at: 42 };
   const repo = JSON.stringify([null, '/repo/.git']);
-  const Spaces = load('zro-spaces/main.js', {
+  const Spaces = load('projects/sidebar.js', {
     spaces: () => [], panes: () => [], shared: key => key === 'zro-worktree.removed' ? removed : null,
   });
   const panel = new Spaces();
@@ -184,7 +185,7 @@ test('successful project removal refreshes repo status in the Spaces panel', () 
 });
 
 test('removal moves the note after Git cleanup without fs.rename', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '../config/mods/zro-spaces/worktree-removal.js'), 'utf8')
+  const source = fs.readFileSync(path.join(__dirname, '../config/mods/projects/worktree-removal.js'), 'utf8')
     .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
   const calls = [];
   const context = vm.createContext({

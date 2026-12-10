@@ -123,7 +123,7 @@ export default class Menu extends View {
     if (!it) return;
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree") openOverlay({ mod: "zro-worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 620, height: 720 }), props: it[2] });
-    else if (it[1] === "project.edit") openOverlay({ mod: "zro-board-card", kind: "dialog", width: 620, height: 580, props: it[2] });
+    else if (it[1] === "project.edit") openOverlay({ mod: "projects", kind: "dialog", width: 620, height: 580, props: { ...it[2], view: "editor" } });
     else if (it[1] === "tab.close" || it[1] === "space.close") {
       const space = it[1] === "space.close"
         ? spaces().find(s => s.id === it[2].id)
