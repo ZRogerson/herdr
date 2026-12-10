@@ -28,7 +28,7 @@ in either view updates both through `projects.agent-attention-acknowledged`.
 Within each column, the most recent card edit or agent state change appears
 first. Agent exits count as activity; PR polling does not reorder cards.
 
-Project records live in `data/cards.json`. `store.js` writes them, and
+Project records live in the Git-ignored `data/cards.json`. `store.js` writes them, and
 `usage.py` supplies context usage for the agent bars. The `projects.changed`
 shared value reloads both views after edits or stage moves.
 Projects discovers linked worktrees and polls GitHub PR state for In progress

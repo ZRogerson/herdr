@@ -9,7 +9,7 @@ Edits under `config/` affect the live app.
 | `config/layouts/zro.json` and `zro.svg` | zro layout and preview |
 | `config/themes/zro-grid.json` | Zro Grid theme |
 | `config/mods/` | Supporting mods and their assets |
-| `config/mods/projects/data/cards.json` | Versioned project cards and workflow stages |
+| `config/mods/projects/data/cards.json` | Local project cards and workflow stages (Git-ignored) |
 | `config/keys.json` and `config/settings.json` | Shortcuts and app preferences |
 
 Herdr writes local state, bundled defaults, and program icons into this
@@ -23,8 +23,8 @@ Each Herdr space is a project, with tabs and agents for its active work. The
 Projects board stores the same projects as cards and tracks their workflow stage.
 The Herdr UI workspace is the exception. The sidebar shows projects in progress,
 with repository and branch details as subtext. The board, sidebar, editor,
-columns, cards, and agent bars live in `config/mods/projects/`. Cards are
-versioned in `config/mods/projects/data/cards.json`; notes stay local under
+columns, cards, and agent bars live in `config/mods/projects/`. Cards stay local
+in `config/mods/projects/data/cards.json`; notes stay local under
 `config/data/zro-notes/projects/`. The four columns scroll horizontally when
 space is narrow.
 
