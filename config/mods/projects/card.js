@@ -63,6 +63,7 @@ export function renderKanbanCard(state, t) {
   const showClose = card.stage === "done" && Boolean(card.checkout);
   const statusTone = card.pr?.attention ? c.blocked
     : card.pr?.state === "MERGED" ? c.done : card.pr?.state === "OPEN" ? c.accent : c.dim;
+  const prDetail = card.pr?.detail === "No PR found" ? null : card.pr?.detail;
   if (compact) return sizing(v_flex().id(`kanban-card-${card.id}`).relative().w_full()
     .overflow_hidden().flex_none().px(6).py(8).gap(5).rounded(7)
     .bg(c.surface).border(1).border_color(card.pr?.attention ? c.blocked : c.border)
@@ -103,9 +104,9 @@ export function renderKanbanCard(state, t) {
         .child("×"))))
     .child(div().w_full().min_w(0).pl(4).truncate().text_size(18).font_semibold()
       .text_color(c.foreground).tooltip(card.title).child(card.title))
-    .when(Boolean(card.pr?.detail), el => el.child(div().w_full().min_w(0).truncate()
+    .when(Boolean(prDetail), el => el.child(div().w_full().min_w(0).truncate()
       .text_size(9).text_color(card.pr?.attention ? c.blocked : statusTone)
-      .tooltip(card.pr.detail).child(card.pr.detail)))
+      .tooltip(prDetail).child(prDetail)))
     .when(Boolean(card.spaceId), el => el.child(div().w_full().min_w(0).truncate()
       .text_size(9).text_color(card.spaceStatus ? c[card.spaceStatus] ?? c.muted : c.dim)
       .child(`${card.spaceStatus ? AGENT_LABELS[card.spaceStatus] ?? "Unknown" : "No active agent"}${agentCount ? ` · ${agentCount}` : ""}`)))
@@ -165,10 +166,10 @@ export function renderKanbanCard(state, t) {
         .child(card.repo?.split("/").pop() ?? card.spaceName ?? "Repository"))
       .child(div().flex_1().min_w(0).text_size(10).text_color(c.dim)
         .truncate().tooltip(card.branch || card.folder).child(card.branch || card.folder || "")))
-    .when(Boolean(card.pr?.detail), el => el.child(h_flex().items_center().gap(6)
+    .when(Boolean(prDetail), el => el.child(h_flex().items_center().gap(6)
       .child(div().size(6).flex_none().rounded_full().bg(statusTone))
       .child(div().flex_1().min_w(0).text_size(10)
-        .text_color(card.pr?.attention ? c.blocked : c.muted).truncate().child(card.pr.detail))))
+        .text_color(card.pr?.attention ? c.blocked : c.muted).truncate().child(prDetail))))
     .when(Boolean(card.spaceId), el => el.child(
       v_flex().gap(4).pt(2).child(
         h_flex().items_center().gap(5)
