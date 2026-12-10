@@ -144,15 +144,15 @@ export default class Projects extends View {
     cx.timer.every(400, cx => {
       this.faceFrame = (this.faceFrame + 1) % 3;
       if (this.faceFrame === 0) this.workingSet = Math.random() < 0.5 ? 0 : 1;
-      cx.notify();
+      if (this.position !== "collapsed") cx.notify();
     });
     cx.timer.every(2600, cx => {
       this.sheenMoving = false;
-      cx.notify();
+      if (this.position !== "collapsed") cx.notify();
       cx.spawn(async cx => {
         await cx.sleep(100);
         this.sheenMoving = true;
-        cx.notify();
+        if (this.position !== "collapsed") cx.notify();
       });
     });
   }
@@ -231,7 +231,8 @@ export default class Projects extends View {
         }
       } catch (error) {
         this.message = errorText(error);
-      } finally { this.discovering = false; cx.notify(); }
+        cx.notify();
+      } finally { this.discovering = false; }
     });
   }
 
@@ -323,12 +324,13 @@ export default class Projects extends View {
             ...item, pr, stage: nextStage,
           } : item));
           else this.cards = this.cards.map(item => item.id === card.id ? { ...item, pr } : item);
-          if (changed) setShared("projects.changed", Date.now());
-          cx.notify();
+          if (changed) {
+            setShared("projects.changed", Date.now());
+            cx.notify();
+          }
         }
-      } catch (error) { this.message = errorText(error); }
+      } catch (error) { this.message = errorText(error); cx.notify(); }
       this.polling = false;
-      cx.notify();
     });
   }
 
@@ -349,7 +351,10 @@ export default class Projects extends View {
         ], { timeout: 10000 });
         this.usage = result.code === 0 ? JSON.parse(result.stdout) : {};
       } catch { this.usage = {}; }
-      finally { this.usageBusy = false; cx.notify(); }
+      finally {
+        this.usageBusy = false;
+        if (this.position !== "collapsed") cx.notify();
+      }
     });
   }
 

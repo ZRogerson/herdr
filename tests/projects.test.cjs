@@ -227,6 +227,7 @@ test('worktree removal removes the matching project record', async () => {
 
 test('unchanged PR polls do not rewrite project records', async () => {
   let writes = 0;
+  let redraws = 0;
   const { panel } = projects({
     boardConfig: async () => ({ githubPollMs: 0 }),
     changeCards: async () => { writes++; return []; },
@@ -242,10 +243,11 @@ test('unchanged PR polls do not rewrite project records', async () => {
   } }];
   panel.lastPrChecks = new Map();
   const pending = [];
-  const cx = { spawn: task => pending.push(task(cx)), notify() {} };
+  const cx = { spawn: task => pending.push(task(cx)), notify() { redraws++; } };
   panel.pollPrs(cx);
   await Promise.all(pending);
   assert.equal(writes, 0);
+  assert.equal(redraws, 0);
   assert.ok(panel.lastPrChecks.get('card') > 0);
 });
 
