@@ -3,6 +3,8 @@ import { v_flex, h_flex } from "gpui-base";
 
 const CONTEXT_BANDS = ["0-19", "20-39", "40-59", "60-79", "80-100"];
 const SHEEN = "#70ff50";
+const ATTENTION_COLOR = "#FF6A00";
+const ERROR_COLOR = "#FF2D9A";
 const SHEEN_ALPHA = 88;
 const ATTENTION_EDGE_ALPHA = 128;
 
@@ -20,7 +22,7 @@ function portrait(status, contextUsed, frame, workingSet = 0) {
   return `idle-${context}.png`;
 }
 
-function attentionFill(id, width, height, moving) {
+function attentionFill(id, width, height, moving, color) {
   const slant = height * Math.tan(Math.PI / 6);
   const wedgeWidth = Math.min(width * 0.38, 230);
   const wedge = div().id(`agent-bar-bright-${id}`).absolute().top(0)
@@ -38,7 +40,7 @@ function attentionFill(id, width, height, moving) {
       .line_to((i + 1) * step + slant, height).line_to(i * step + slant, height)
       .close().build();
     wedge.child(globalThis.window.paint_path(path,
-      `${SHEEN}${alpha.toString(16).padStart(2, "0")}`)
+      `${color}${alpha.toString(16).padStart(2, "0")}`)
       .absolute().top(0).left(0).w(wedgeWidth).h_full());
   }
   return div().id(`agent-bar-attention-${id}`).absolute().top(0).size_full()
@@ -72,7 +74,8 @@ export function renderAgentBar(host, state, t) {
   const borderColor = selected ? "#008F20" : t.border;
   const appBorder = app.toLowerCase().includes("claude") ? "#D97757"
     : app.toLowerCase().includes("codex") ? "#FFFFFF" : null;
-  const attention = status === "blocked" || status === "done";
+  const attention = status === "blocked" || status === "error" || status === "done";
+  const attentionColor = status === "done" ? SHEEN : status === "error" ? ERROR_COLOR : ATTENTION_COLOR;
   const known = Number.isFinite(contextUsed);
   const used = known ? Math.max(0, Math.min(100, contextUsed)) : 0;
   const row = h_flex().relative().h(38).flex_none().px(compact ? 0 : 8).gap(7)
@@ -94,8 +97,8 @@ export function renderAgentBar(host, state, t) {
       }
     })
     .when(attention, el => el.child(attentionFill(id, width, height,
-      status === "blocked" && !attentionStopped)))
-    .when(status === "blocked", el => el.cursor_pointer().on_click((_event, cx) => {
+      status !== "done" && !attentionStopped, attentionColor)))
+    .when(status === "blocked" || status === "error", el => el.cursor_pointer().on_click((_event, cx) => {
       if (onAttentionClick) onAttentionClick(cx);
       else host.attentionStopped = true;
       cx.notify();

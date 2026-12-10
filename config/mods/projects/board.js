@@ -474,7 +474,7 @@ export default class Projects extends View {
       else run("terminal.peek", { terminal: agent.address });
     }).child(renderAgentBar(this, {
       id: `agent-${agent.address}`, label, app: agent.app || agent.program?.id || "codex",
-      status: agent.status === "error" ? "blocked" : agent.status,
+      status: agent.status,
       selected: agent.focused, contextUsed: Number.isFinite(hp) ? 100 - hp : null,
       frame: this.faceFrame, workingSet: this.workingSet, compact,
       attentionStopped: attentionAcknowledged(agent),
@@ -532,7 +532,7 @@ export default class Projects extends View {
       return renderAgentBar(this, {
         id: `drag-preview-${agent.address}`, label: name,
         app: agent.app || agent.program?.id || "codex",
-        status: agent.status === "error" ? "blocked" : agent.status,
+        status: agent.status,
         contextUsed: Number.isFinite(hp) ? 100 - hp : null,
         frame: this.faceFrame, workingSet: this.workingSet, compact: agentCompact,
         attentionStopped: attentionAcknowledged(agent),

@@ -731,7 +731,7 @@ export default class Spaces extends View {
       })
       .child(renderAgentBar(this, {
         id: `agent-${a.address}`, label, app: a.app || a.program?.id || "codex",
-        status: a.status === "error" ? "blocked" : a.status,
+        status: a.status,
         selected: a.focused, contextUsed: Number.isFinite(hp) ? 100 - hp : null,
         frame: this.faceFrame, workingSet: this.workingSet,
         attentionStopped: attentionAcknowledged(a),
