@@ -12,6 +12,10 @@ test('project note follows its space through rename and removal', async () => {
     const code = source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
     const context = vm.createContext({
       fs, Date, appHome: () => root,
+      exec: async (_command, args) => {
+        await fs.rename(args[2], args[3]);
+        return { code: 0 };
+      },
       readTextFile: file => fs.readFile(file, 'utf8').catch(error => {
         if (error.code === 'ENOENT') return null;
         throw error;
@@ -54,7 +58,8 @@ test('sidebar creates, renames, and removes notes as spaces change', async () =>
       .replace('export default class Spaces', 'class Spaces').replace(/^export /gm, '');
     const calls = [];
     const context = vm.createContext({
-      View: class {}, fs, checking: () => false, panes: () => [],
+      View: class {}, fs: { exists: async file => fs.stat(file).then(() => true, () => false) },
+      checking: () => false, panes: () => [],
       createSpaceNote: async (...args) => calls.push(['create', ...args]),
       renameSpaceNote: async (...args) => calls.push(['rename', ...args]),
       trashSpaceNote: async (...args) => calls.push(['trash', ...args]),

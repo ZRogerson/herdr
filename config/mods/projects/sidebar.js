@@ -216,9 +216,9 @@ export default class Spaces extends View {
         const ps = panes();
         for (const space of local) {
           const folder = place(space, ps);
-          if (!folder || !(await fs.stat(folder).catch(() => null))?.isDirectory()) continue;
+          if (!folder || !await fs.exists(folder)) continue;
           const tracked = this.spaceNotes.get(space.id);
-          const git = await fs.stat(`${folder.replace(/\/+$/, "")}/.git`).catch(() => null);
+          const git = await fs.exists(`${folder.replace(/\/+$/, "")}/.git`);
           if (!tracked && git) continue;
           await createSpaceNote(space.id, space.name);
           if (tracked) await renameSpaceNote(space.id, tracked, space.name);

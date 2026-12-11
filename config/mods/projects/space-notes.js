@@ -1,5 +1,5 @@
 import * as fs from "fs/promises";
-import { appHome, readTextFile, writeTextFile } from "herdr";
+import { appHome, exec, readTextFile, writeTextFile } from "herdr";
 
 const noteFile = id => {
   if (!/^sp[a-z0-9]+$/i.test(id)) throw new Error("Invalid space ID.");
@@ -28,5 +28,7 @@ export async function trashSpaceNote(id) {
   if (await readTextFile(file) === null) return;
   const trash = `${appHome()}/data/zro-notes/projects/.trash`;
   await fs.mkdir(trash, { recursive: true });
-  await fs.rename(file, `${trash}/space-${id}-${Date.now()}.md`);
+  const destination = `${trash}/space-${id}-${Date.now()}.md`;
+  const moved = await exec("python3", ["-c", "import os, sys; os.rename(sys.argv[1], sys.argv[2])", file, destination]);
+  if (moved.code !== 0) throw new Error((moved.stderr || moved.stdout).trim() || "Could not move the project note to trash.");
 }

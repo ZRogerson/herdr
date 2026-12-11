@@ -141,7 +141,7 @@ export default class Notes extends View {
           throw new Error("Select a project folder to see its notes.");
         if (this.space !== id) return;
         await this.queue.catch(() => {});
-        const gitEntry = await fs.stat(`${folder.replace(/\/+$/, "")}/.git`).catch(() => null);
+        const gitEntry = await fs.exists(`${folder.replace(/\/+$/, "")}/.git`);
         const independentSpace = !gitEntry || await readTextFile(spaceNotePath(space.id)) !== null;
         const file = independentSpace
           ? await createSpaceNote(space.id, space.name)
