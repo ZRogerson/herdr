@@ -3,6 +3,7 @@
 
 import argparse
 import fcntl
+import json
 import os
 from pathlib import Path
 import re
@@ -21,6 +22,25 @@ def project_note_path(folder: Path) -> Path:
     if not slug or slug in (".", ".."):
         raise ValueError("The project folder needs a name")
     return app_home() / "data" / "zro-notes" / "projects" / f"{slug}.md"
+
+
+def space_note_path(space_id: str) -> Path:
+    if not re.fullmatch(r"sp[a-zA-Z0-9]+", space_id):
+        raise ValueError("Invalid space ID")
+    return app_home() / "data" / "zro-notes" / "projects" / f"space-{space_id}.md"
+
+
+def current_space() -> tuple[str | None, str | None]:
+    try:
+        result = subprocess.run(["hc", "get", "--json"], capture_output=True,
+                                text=True, check=False, timeout=3)
+        if result.returncode != 0:
+            return None, None
+        labels = json.loads(result.stdout).get("labels", {})
+        name = labels.get("where", "").rsplit(" / ", 1)[0] or None
+        return labels.get("herdr.space"), name
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None, None
 
 
 def previous_project_note_path(folder: Path) -> Path:
@@ -56,8 +76,20 @@ def project_folder(cwd: str, explicit: str | None) -> Path:
     return folder
 
 
-def ensure_note(folder: Path) -> Path:
+def ensure_note(folder: Path, space_id: str | None = None, space_name: str | None = None) -> Path:
+    space_file = space_note_path(space_id) if space_id else None
+    if space_file and (space_file.exists() or not (folder / ".git").exists()):
+        space_file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with space_file.open("x", encoding="utf-8") as note:
+                note.write(f"# {space_name or folder.name}\n\n## Current state\n\n## Completed\n\n## Next steps\n")
+        except FileExistsError:
+            pass
+        return space_file
     file = project_note_path(folder)
+    if not space_id and not (folder / ".git").exists() and not file.exists() \
+            and not previous_project_note_path(folder).exists():
+        raise ValueError("Run from a Herdr project terminal or pass --space-id")
     file.parent.mkdir(parents=True, exist_ok=True)
     if file.exists():
         return file
@@ -116,10 +148,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cwd", default=os.getcwd(), help="Current folder for project discovery")
     parser.add_argument("--project-dir", help="Exact project folder, useful when working in a child repo")
+    parser.add_argument("--space-id", help="Herdr space ID for a project outside a Git checkout")
     parser.add_argument("command", choices=("path", "read", "append"))
     args = parser.parse_args()
     try:
-        file = ensure_note(project_folder(args.cwd, args.project_dir))
+        folder = project_folder(args.cwd, args.project_dir)
+        detected_id, detected_name = current_space() if not args.space_id else (None, None)
+        file = ensure_note(folder, args.space_id or detected_id, detected_name)
         if args.command == "path":
             print(file)
         elif args.command == "read":

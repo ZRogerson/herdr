@@ -317,6 +317,10 @@ test('the project editor uses the checkout project note', async () => {
   assert.equal(await context.notes.cardNote(card), '# zr-pr-flow\n');
   await context.notes.saveCardNote(card, '# zr-pr-flow\nUpdated\n');
   assert.equal(writes[0][0], '/app/data/zro-notes/projects/zr-pr-flow.md');
+  const space = { id: 'space-spabc123', spaceId: 'spabc123', title: 'Name Me' };
+  assert.equal(context.notes.projectNotePath(space), '/app/data/zro-notes/projects/space-spabc123.md');
+  assert.equal(context.notes.projectNotePath({ ...space, title: 'Notion' }),
+    '/app/data/zro-notes/projects/space-spabc123.md');
 });
 
 test('editing an unsaved space creates a linked project card', async () => {

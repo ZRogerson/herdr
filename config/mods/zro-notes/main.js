@@ -2,7 +2,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState, TextView } from "gpui-base";
 import * as fs from "fs/promises";
 import { appHome, checking, exec, home, panes, readTextFile, spaces, theme, watchFolder, writeTextFile } from "herdr";
-import { createProjectNote, projectName, projectsDirectory } from "./store.js";
+import { createProjectNote, createSpaceNote, projectName, projectsDirectory, spaceNotePath } from "./store.js";
 
 export default class Notes extends View {
   init(_props, cx) {
@@ -22,6 +22,7 @@ export default class Notes extends View {
     this.queue = Promise.resolve();
     this.file = null;
     this.project = null;
+    this.noteName = null;
     this.space = null;
     this.mode = "preview";
     this.processing = false;
@@ -100,7 +101,7 @@ export default class Notes extends View {
       if (this.input.value() !== this.saved.get(file)) throw new Error("Save the note before archiving completed work.");
       const result = await exec("python3", [
         `${appHome()}/mods/zro-notes/archive.py`, "process",
-        JSON.stringify({ note_path: file, name: projectName(project) }),
+        JSON.stringify({ note_path: file, name: this.noteName ?? projectName(project) }),
       ], { timeout: 130000 });
       if (result.code !== 0) throw new Error((result.stderr || result.stdout).trim() || "The archive failed.");
       if (this.file === file) {
@@ -117,10 +118,14 @@ export default class Notes extends View {
 
   select(cx) {
     const space = spaces().find(s => s.active);
-    if ((space?.id ?? null) === this.space) return;
+    if ((space?.id ?? null) === this.space) {
+      if (this.noteName !== null && space) this.noteName = space.name;
+      return;
+    }
     this.space = space?.id ?? null;
     this.file = null;
     this.project = null;
+    this.noteName = null;
     this.loading = true;
     this.input.set_value("");
     this.loading = false;
@@ -136,11 +141,16 @@ export default class Notes extends View {
           throw new Error("Select a project folder to see its notes.");
         if (this.space !== id) return;
         await this.queue.catch(() => {});
-        const file = await createProjectNote(folder);
+        const gitEntry = await fs.stat(`${folder.replace(/\/+$/, "")}/.git`).catch(() => null);
+        const independentSpace = !gitEntry || await readTextFile(spaceNotePath(space.id)) !== null;
+        const file = independentSpace
+          ? await createSpaceNote(space.id, space.name)
+          : await createProjectNote(folder);
         const content = await readTextFile(file);
         if (this.space !== id) return;
         this.file = file;
         this.project = folder;
+        this.noteName = independentSpace ? space.name : null;
         this.saved.set(file, content);
         this.loading = true;
         this.input.set_value(content ?? "");

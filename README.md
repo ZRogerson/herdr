@@ -42,15 +42,21 @@ navigation.
 
 ## Project notes and agent skill
 
-The **Notes** button opens one Markdown note for the selected Herdr project
-folder, whether it is a worktree or contains several repositories. Notes are
-named for the project in the Git-ignored
-`config/data/zro-notes/projects/` directory. Opening a project note carries
-forward content from matching older worktree notes in `config/data/worktree-notes/`;
+The **Notes** button opens one Markdown note for the selected Herdr project.
+Projects outside a Git checkout use the space's stable ID for the note filename,
+so projects sharing `~/dev` have separate notes and renaming does not change
+the file. The Projects sidebar creates the note when the space appears, updates
+its heading on rename, and moves it to local trash when the space closes.
+Checkout notes continue to use their folder name and are moved to trash when
+the worktree is removed. Notes live in the Git-ignored
+`config/data/zro-notes/projects/` directory. Opening an older folder note
+carries forward matching worktree content from `config/data/worktree-notes/`;
 the originals remain as recovery copies. Agents use
-`config/mods/zro-notes/notes.py --project-dir <folder> read` and `path` to
-access the same note. The main agent is responsible for keeping it current,
-including results from subagents and every repository in the project.
+`config/mods/zro-notes/notes.py read` or `path` from a Herdr terminal to
+access the same note; outside Herdr, pass `--space-id <id>` for a project
+without a checkout or `--project-dir <folder>` for a checkout. The main agent
+keeps the note current, including results from subagents and every repository
+in the project.
 
 Worktree removal uses the tracked `config/mods/zro-notes/archive.py` to draft
 a reviewable summary and archive completed work. Configure the destination in
@@ -68,7 +74,7 @@ writes a summary of changes since the previous phase and a full source snapshot
 to the configured archive, then adds its path to the local note. Without the
 config, worktree removal skips the archive step and the pane action reports the
 missing destination. The project
-note remains after a worktree is removed.
+note remains after a worktree is removed when it is shared with a parent project.
 
 The reusable skill is in `skills/herdr-worktree-notes/`. On each Mac, from this
 repo's root, link it into the local agent skill directories:

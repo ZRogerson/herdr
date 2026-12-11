@@ -19,7 +19,7 @@ async function load(app) {
       await fs.writeFile(file, content, { flag: 'wx' });
     },
   });
-  vm.runInContext(`${code}\nglobalThis.subject = { createProjectNote, projectNotePath, legacyNotePath };`, context);
+  vm.runInContext(`${code}\nglobalThis.subject = { createProjectNote, createSpaceNote, projectNotePath, spaceNotePath, legacyNotePath };`, context);
   return context.subject;
 }
 
@@ -45,6 +45,22 @@ test('ordinary project folder gets one named note seeded from child worktrees', 
     assert.equal(await fs.readFile(legacy, 'utf8'), 'LG progress\n');
     assert.equal(await notes.createProjectNote(project), file);
     assert.equal(await fs.readFile(file, 'utf8'), body);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('named spaces in the same folder have separate notes', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'zro-notes-spaces-'));
+  try {
+    const notes = await load(root);
+    const first = await notes.createSpaceNote('spabc123', 'Notion');
+    const second = await notes.createSpaceNote('spdef456', 'Another project');
+    assert.notEqual(first, second);
+    assert.equal(await fs.readFile(first, 'utf8'), '# Notion\n\n## Current state\n\n## Completed\n\n## Next steps\n');
+    assert.match(await fs.readFile(second, 'utf8'), /^# Another project\n/);
+    assert.equal(await notes.createSpaceNote('spabc123', 'Renamed'), first);
+    assert.match(await fs.readFile(first, 'utf8'), /^# Notion\n/);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

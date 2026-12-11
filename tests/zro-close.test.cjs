@@ -172,7 +172,8 @@ test('successful project removal refreshes repo status in the Spaces panel', () 
   const removed = { top: '/repo/storybook', main: '/repo', on: null, at: 42 };
   const repo = JSON.stringify([null, '/repo/.git']);
   const Spaces = load('projects/sidebar.js', {
-    spaces: () => [], panes: () => [], shared: key => key === 'zro-worktree.removed' ? removed : null,
+    spaces: () => [], panes: () => [], checking: () => true,
+    shared: key => key === 'zro-worktree.removed' ? removed : null,
   });
   const panel = new Spaces();
   panel.shown = new Set(); panel.born = {};

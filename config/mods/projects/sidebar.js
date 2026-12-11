@@ -11,6 +11,8 @@ import { renderAgentBar } from "./agent-bar.js";
 import { openProjectClose } from "./close.js";
 import { columnColors } from "./colors.js";
 import { cardFolded, toggleCardFold, attentionAcknowledged, acknowledgeAttention } from "./ui-state.js";
+import { createSpaceNote, renameSpaceNote, trashSpaceNote } from "./space-notes.js";
+import * as fs from "fs/promises";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -95,6 +97,9 @@ export default class Spaces extends View {
     this.watching = new Map(); // local repos' pending folder watches
     // Spaces made while this runs wait briefly for their Git branch label.
     this.shown = new Set(spaces().map((s) => s.id));
+    try { this.spaceNotes = new Map(JSON.parse(localStorage.getItem("projects.space-notes") ?? "[]")); }
+    catch { this.spaceNotes = new Map(); }
+    this.syncSpaceNotes(cx);
     this.born = {};
     this.pressed = null;
     this.over = null;
@@ -175,6 +180,7 @@ export default class Spaces extends View {
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
+    this.syncSpaceNotes(cx, sp);
     const cardsChanged = shared("projects.changed");
     if (!this.cardsLoading && cardsChanged && cardsChanged !== this.cardsChanged) {
       this.cardsChanged = cardsChanged;
@@ -192,6 +198,41 @@ export default class Spaces extends View {
     }
     if (due.size) this.refreshGit(due, cx);
     if (sp.some((s) => !this.shown.has(s.id))) cx.notify();
+  }
+
+  syncSpaceNotes(cx, all = spaces()) {
+    if (checking() || this.spaceNotesBusy) return;
+    const local = all.filter(space => !space.machine);
+    const signature = JSON.stringify(local.map(space => [space.id, space.name, space.folder]));
+    if (signature === this.spaceNotesSignature) return;
+    this.spaceNotesBusy = true;
+    cx.spawn(async cx => {
+      try {
+        const current = new Set(local.map(space => space.id));
+        for (const [id] of this.spaceNotes) if (!current.has(id)) {
+          await trashSpaceNote(id);
+          this.spaceNotes.delete(id);
+        }
+        const ps = panes();
+        for (const space of local) {
+          const folder = place(space, ps);
+          if (!folder || !(await fs.stat(folder).catch(() => null))?.isDirectory()) continue;
+          const tracked = this.spaceNotes.get(space.id);
+          const git = await fs.stat(`${folder.replace(/\/+$/, "")}/.git`).catch(() => null);
+          if (!tracked && git) continue;
+          await createSpaceNote(space.id, space.name);
+          if (tracked) await renameSpaceNote(space.id, tracked, space.name);
+          this.spaceNotes.set(space.id, space.name);
+        }
+        localStorage.setItem("projects.space-notes", JSON.stringify([...this.spaceNotes]));
+        this.spaceNotesSignature = signature;
+        this.spaceNotesError = null;
+      } catch (error) {
+        const message = String(error?.message ?? error);
+        if (message !== this.spaceNotesError) notify({ title: "Could not update project notes", body: message, level: "error" });
+        this.spaceNotesError = message;
+      } finally { this.spaceNotesBusy = false; cx.notify(); }
+    });
   }
 
   reloadCards(cx) {

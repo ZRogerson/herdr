@@ -16,6 +16,21 @@ export function projectNotePath(folder) {
   return `${projectsDirectory()}/${name}.md`;
 }
 
+export function spaceNotePath(id) {
+  if (!/^sp[a-z0-9]+$/i.test(id)) throw new Error("Invalid space ID.");
+  return `${projectsDirectory()}/space-${id}.md`;
+}
+
+export async function createSpaceNote(id, name) {
+  const file = spaceNotePath(id);
+  await fs.mkdir(projectsDirectory(), { recursive: true });
+  if (await readTextFile(file) !== null) return file;
+  const content = `# ${name}\n\n## Current state\n\n## Completed\n\n## Next steps\n`;
+  try { await writeTextFile(file, content, null); }
+  catch (error) { if (await readTextFile(file) === null) throw error; }
+  return file;
+}
+
 function previousProjectNotePath(folder) {
   return projectNotePath(folder).replace(projectsDirectory(), previousProjectsDirectory());
 }
